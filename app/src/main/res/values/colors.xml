@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="seed_primary">#1B6EF3</color>
+    <color name="status_ok">#1E8E3E</color>
+    <color name="status_warn">#E37400</color>
+    <color name="status_err">#D93025</color>
+    <color name="log_bg">#121417</color>
+    <color name="log_fg">#D9E1EC</color>
+</resources>

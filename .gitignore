@@ -1,0 +1,28 @@
+# Local machine paths & personal helper scripts
+local.properties
+build_debug.ps1
+
+# Gradle / Kotlin / Build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+
+# IDE files
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Android artifacts & keystores
+*.apk
+*.ap_
+*.aab
+*.dex
+*.jks
+*.keystore
+
+# OS / Misc
+.DS_Store
+Thumbs.db

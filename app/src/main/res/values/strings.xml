@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flyme小窗外点关闭 (S24U)</string>
+    <string name="phase2_banner_title">三星小窗外点关闭 · 运行控制台</string>
+    <string name="phase2_banner_desc">免 Root / 免无障碍，基于 Shizuku (UID 2000) + 四边透明遮罩，实现点击小窗外部空白处拦截穿透并秒关小窗。</string>
+    <string name="tile_label">小窗外点关闭</string>
+    <string name="notif_channel_name">小窗外部点击拦截服务</string>
+    <string name="notif_channel_desc">维持 Shizuku 小窗监听与外部点击关闭遮罩调度</string>
+</resources>

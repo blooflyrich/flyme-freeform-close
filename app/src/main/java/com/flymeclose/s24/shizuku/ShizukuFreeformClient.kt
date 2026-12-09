@@ -1,0 +1,357 @@
+package com.flymeclose.s24.shizuku
+
+import android.content.ComponentName
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import com.flymeclose.s24.BuildConfig
+import com.flymeclose.s24.aidl.FreeformWindowInfo
+import com.flymeclose.s24.aidl.IFreeformCallback
+import com.flymeclose.s24.aidl.IFreeformService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import rikka.shizuku.Shizuku
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class ServiceConnectionState {
+    SHIZUKU_NOT_RUNNING,
+    PERMISSION_REQUIRED,
+    DISCONNECTED,
+    BINDING,
+    CONNECTED
+}
+
+object ShizukuFreeformClient {
+    private const val REQ_CODE_SHIZUKU = 1001
+    private const val MAX_UI_LOGS = 120
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    private val _connectionState = MutableStateFlow(ServiceConnectionState.SHIZUKU_NOT_RUNNING)
+    val connectionState: StateFlow<ServiceConnectionState> = _connectionState.asStateFlow()
+
+    private val _windowInfo = MutableStateFlow(FreeformWindowInfo())
+    val windowInfo: StateFlow<FreeformWindowInfo> = _windowInfo.asStateFlow()
+
+    private val _logs = MutableStateFlow<List<String>>(emptyList())
+    val logs: StateFlow<List<String>> = _logs.asStateFlow()
+
+    @Volatile
+    private var initialized = false
+
+    @Volatile
+    private var service: IFreeformService? = null
+
+    @Volatile
+    private var guardServiceActive = false
+
+    @Volatile
+    private var uiForegroundActive = false
+
+    @Volatile
+    private var pendingPollingPaused = false
+
+    private val userServiceArgs by lazy {
+        Shizuku.UserServiceArgs(
+            ComponentName(BuildConfig.APPLICATION_ID, FreeformUserService::class.java.name)
+        )
+            .daemon(false)
+            .processNameSuffix("freeform_probe")
+            .debuggable(BuildConfig.DEBUG)
+            .version(BuildConfig.VERSION_CODE)
+    }
+
+    private val callback = object : IFreeformCallback.Stub() {
+        override fun onStateChanged(info: FreeformWindowInfo?) {
+            if (info != null) {
+                _windowInfo.value = info
+            }
+        }
+
+        override fun onLogMessage(message: String?) {
+            if (!message.isNullOrBlank()) {
+                appendLogRaw(message)
+            }
+        }
+    }
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder == null || !binder.pingBinder()) {
+                appendClientLog("onServiceConnected received dead binder")
+                _connectionState.value = ServiceConnectionState.DISCONNECTED
+                return
+            }
+            val svc = IFreeformService.Stub.asInterface(binder)
+            service = svc
+            _connectionState.value = ServiceConnectionState.CONNECTED
+            appendClientLog("UserService connected: $name")
+            runCatching {
+                svc.registerCallback(callback)
+                if (pendingPollingPaused) {
+                    svc.setPollingPaused(true)
+                }
+                val remoteLogs = svc.recentLogs.orEmpty()
+                if (remoteLogs.isNotEmpty()) {
+                    mergeRemoteLogs(remoteLogs)
+                }
+                _windowInfo.value = svc.queryCurrentState()
+            }.onFailure {
+                appendClientLog("registerCallback/query failed: ${it.message}")
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            appendClientLog("UserService disconnected: $name")
+            service = null
+            _windowInfo.value = FreeformWindowInfo()
+            evaluateConnectionState()
+        }
+    }
+
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        appendClientLog("Shizuku binder received")
+        mainHandler.post {
+            evaluateConnectionState()
+            if ((guardServiceActive || uiForegroundActive) &&
+                _connectionState.value == ServiceConnectionState.DISCONNECTED
+            ) {
+                bind()
+            }
+        }
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        appendClientLog("Shizuku binder dead")
+        service = null
+        _windowInfo.value = FreeformWindowInfo()
+        _connectionState.value = ServiceConnectionState.SHIZUKU_NOT_RUNNING
+    }
+
+    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == REQ_CODE_SHIZUKU) {
+            val granted = grantResult == PackageManager.PERMISSION_GRANTED
+            appendClientLog("Shizuku permission result: granted=$granted")
+            evaluateConnectionState()
+            if (granted && (guardServiceActive || uiForegroundActive)) {
+                bind()
+            }
+        }
+    }
+
+    fun init() {
+        if (initialized) {
+            evaluateConnectionState()
+            return
+        }
+        initialized = true
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+        Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        evaluateConnectionState()
+        if ((guardServiceActive || uiForegroundActive) &&
+            _connectionState.value == ServiceConnectionState.DISCONNECTED
+        ) {
+            bind()
+        }
+    }
+
+    fun evaluateConnectionState() {
+        if (service?.asBinder()?.pingBinder() == true) {
+            _connectionState.value = ServiceConnectionState.CONNECTED
+            return
+        }
+        val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!alive) {
+            _connectionState.value = ServiceConnectionState.SHIZUKU_NOT_RUNNING
+            return
+        }
+        val granted = runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        _connectionState.value = if (granted) {
+            if (_connectionState.value == ServiceConnectionState.BINDING) {
+                ServiceConnectionState.BINDING
+            } else {
+                ServiceConnectionState.DISCONNECTED
+            }
+        } else {
+            ServiceConnectionState.PERMISSION_REQUIRED
+        }
+    }
+
+    fun requestPermission() {
+        val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!alive) {
+            appendClientLog("Cannot request Shizuku permission: Shizuku service is not running")
+            _connectionState.value = ServiceConnectionState.SHIZUKU_NOT_RUNNING
+            return
+        }
+        if (Shizuku.isPreV11()) {
+            appendClientLog("Shizuku pre-v11 is not supported")
+            return
+        }
+        runCatching {
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                evaluateConnectionState()
+                bind()
+            } else {
+                Shizuku.requestPermission(REQ_CODE_SHIZUKU)
+            }
+        }.onFailure {
+            appendClientLog("requestPermission failed: ${it.message}")
+        }
+    }
+
+    fun bind() {
+        val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (!alive) {
+            _connectionState.value = ServiceConnectionState.SHIZUKU_NOT_RUNNING
+            return
+        }
+        val granted = runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (!granted) {
+            _connectionState.value = ServiceConnectionState.PERMISSION_REQUIRED
+            return
+        }
+        if (service?.asBinder()?.pingBinder() == true) {
+            _connectionState.value = ServiceConnectionState.CONNECTED
+            return
+        }
+        _connectionState.value = ServiceConnectionState.BINDING
+        appendClientLog("Binding UserService (${FreeformUserService::class.java.simpleName})...")
+        runCatching {
+            Shizuku.bindUserService(userServiceArgs, serviceConnection)
+        }.onFailure {
+            appendClientLog("bindUserService failed: ${it.javaClass.simpleName}: ${it.message}")
+            _connectionState.value = ServiceConnectionState.DISCONNECTED
+        }
+    }
+
+    fun setGuardServiceActive(active: Boolean) {
+        guardServiceActive = active
+        if (active) {
+            init()
+            evaluateConnectionState()
+            if (_connectionState.value == ServiceConnectionState.DISCONNECTED) {
+                bind()
+            }
+        } else if (!uiForegroundActive) {
+            unbind()
+        }
+    }
+
+    fun setUiForegroundActive(active: Boolean) {
+        uiForegroundActive = active
+        if (active) {
+            init()
+            evaluateConnectionState()
+            if (_connectionState.value == ServiceConnectionState.DISCONNECTED) {
+                bind()
+            }
+        } else if (!guardServiceActive) {
+            unbind()
+        }
+    }
+
+    fun setPollingPaused(paused: Boolean) {
+        pendingPollingPaused = paused
+        val svc = service ?: return
+        runCatching {
+            svc.setPollingPaused(paused)
+        }.onFailure {
+            appendClientLog("setPollingPaused($paused) failed: ${it.message}")
+        }
+    }
+
+    fun unbind() {
+        val svc = service
+        service = null
+        if (svc != null) {
+            runCatching { svc.unregisterCallback(callback) }
+        }
+        runCatching {
+            Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
+        }
+        _windowInfo.value = FreeformWindowInfo()
+        evaluateConnectionState()
+        appendClientLog("UserService unbound")
+    }
+
+    fun refreshNow(): FreeformWindowInfo? {
+        val svc = service ?: return null
+        return runCatching {
+            val info = svc.queryCurrentState()
+            _windowInfo.value = info
+            info
+        }.onFailure {
+            appendClientLog("queryCurrentState failed: ${it.message}")
+        }.getOrNull()
+    }
+
+    fun closeCurrentFreeform(): Pair<Boolean, Long> {
+        val current = _windowInfo.value
+        if (!current.hasFreeform || current.taskId <= 0) {
+            appendClientLog("closeCurrentFreeform skipped: no active freeform")
+            return false to 0L
+        }
+        return closeTaskById(current.taskId)
+    }
+
+    fun closeTaskById(taskId: Int): Pair<Boolean, Long> {
+        val svc = service
+        if (svc == null || taskId <= 0) {
+            appendClientLog("closeTaskById($taskId) skipped: service disconnected or invalid taskId")
+            return false to 0L
+        }
+        val startNs = System.nanoTime()
+        val ok = runCatching {
+            svc.closeTask(taskId)
+        }.onFailure {
+            appendClientLog("closeTask($taskId) IPC error: ${it.message}")
+        }.getOrDefault(false)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        appendClientLog("Client closeTask($taskId) -> $ok (${elapsedMs}ms)")
+        return ok to elapsedMs
+    }
+
+    fun dumpDiagnostics(): String {
+        val svc = service ?: return "UserService not connected"
+        return runCatching {
+            svc.dumpDiagnostics()
+        }.getOrElse {
+            "dumpDiagnostics error: ${it.javaClass.simpleName}: ${it.message}"
+        }
+    }
+
+    fun clearLogs() {
+        _logs.value = emptyList()
+    }
+
+    fun appendClientLog(msg: String) {
+        val ts = synchronized(timeFormat) { timeFormat.format(Date()) }
+        appendLogRaw("$ts [Client] $msg")
+    }
+
+    private fun mergeRemoteLogs(remoteLogs: List<String>) {
+        synchronized(this) {
+            val combined = (_logs.value + remoteLogs).distinct().takeLast(MAX_UI_LOGS)
+            _logs.value = combined
+        }
+    }
+
+    private fun appendLogRaw(line: String) {
+        synchronized(this) {
+            val updated = (_logs.value + line).takeLast(MAX_UI_LOGS)
+            _logs.value = updated
+        }
+    }
+}
