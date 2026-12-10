@@ -104,4 +104,50 @@ class FreeformTaskSelectorTest {
         assertEquals(44, selected?.taskId)
         assertEquals(PixelRect(180, 260, 1260, 1780), selected?.effectiveBounds)
     }
+
+    @Test
+    fun retainsLoneEdgeDockedTaskAndPrioritizesInScreenTaskWhenCoexisting() {
+        val edgeDockedOnly = listOf(
+            RawTaskSnapshot(
+                taskId = 51,
+                packageName = "com.tencent.mm",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = false,
+                bounds = PixelRect(1320, 840, 2558, 2511),
+                zOrderIndex = 0,
+                screenWidth = 1440
+            )
+        )
+        // Must NOT drop lone edge-docked task so UserService keeps active tracking alive
+        assertEquals(51, FreeformTaskSelector.selectTopFreeform(edgeDockedOnly)?.taskId)
+
+        val mixed = listOf(
+            RawTaskSnapshot(
+                taskId = 51,
+                packageName = "com.tencent.mm",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = true,
+                bounds = PixelRect(1320, 840, 2558, 2511),
+                zOrderIndex = 0,
+                screenWidth = 1440
+            ),
+            RawTaskSnapshot(
+                taskId = 52,
+                packageName = "com.android.chrome",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = false,
+                bounds = PixelRect(101, 841, 1339, 2512),
+                zOrderIndex = 1,
+                screenWidth = 1440
+            )
+        )
+        // Normal in-screen freeform window must win over an edge-docked one
+        assertEquals(52, FreeformTaskSelector.selectTopFreeform(mixed)?.taskId)
+    }
 }

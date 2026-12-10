@@ -1,5 +1,7 @@
 package com.flymeclose.s24.shizuku
 
+import com.flymeclose.s24.overlay.MaskGeometryCalculator
+
 data class PixelRect(
     val left: Int = 0,
     val top: Int = 0,
@@ -24,7 +26,8 @@ data class RawTaskSnapshot(
     val bounds: PixelRect = PixelRect(),
     val rootBounds: PixelRect = PixelRect(),
     val appBounds: PixelRect = PixelRect(),
-    val zOrderIndex: Int = Int.MAX_VALUE
+    val zOrderIndex: Int = Int.MAX_VALUE,
+    val screenWidth: Int = 0
 ) {
     val effectiveBounds: PixelRect
         get() = when {
@@ -47,7 +50,10 @@ object FreeformTaskSelector {
             .filter { it.effectiveBounds.isValidPositive }
             .filter { it.packageName.isNotBlank() || it.numActivities > 0 }
             .sortedWith(
-                compareByDescending<RawTaskSnapshot> { it.focused }
+                compareBy<RawTaskSnapshot> {
+                    MaskGeometryCalculator.isEdgeDocked(it.effectiveBounds, it.screenWidth)
+                }
+                    .thenByDescending { it.focused }
                     .thenBy { it.zOrderIndex }
             )
             .firstOrNull()

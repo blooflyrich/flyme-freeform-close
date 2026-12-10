@@ -107,6 +107,95 @@ class MaskGeometryCalculatorTest {
         assertEquals(0, unknownImePlan.activeCount)
     }
 
+    @Test
+    fun pausesAllMasksWhenRightOrLeftEdgeDockedInPortraitOrLandscape() {
+        // Real S24 Ultra portrait right-docked capture (90.3% width off-screen)
+        val rightDockedPortrait = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(1320, 840, 2558, 2511),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertTrue(rightDockedPortrait.hiddenForEdgeDock)
+        assertEquals(0, rightDockedPortrait.activeCount)
+
+        // Symmetric portrait left-docked
+        val leftDockedPortrait = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(-1118, 840, 120, 2511),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertTrue(leftDockedPortrait.hiddenForEdgeDock)
+        assertEquals(0, leftDockedPortrait.activeCount)
+
+        // Landscape right-docked & left-docked (3120x1440)
+        val rightDockedLandscape = MaskGeometryCalculator.compute(
+            screenWidth = 3120,
+            screenHeight = 1440,
+            freeformBounds = PixelRect(3000, 120, 4238, 1320),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertTrue(rightDockedLandscape.hiddenForEdgeDock)
+        assertEquals(0, rightDockedLandscape.activeCount)
+
+        val leftDockedLandscape = MaskGeometryCalculator.compute(
+            screenWidth = 3120,
+            screenHeight = 1440,
+            freeformBounds = PixelRect(-1118, 120, 120, 1320),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertTrue(leftDockedLandscape.hiddenForEdgeDock)
+        assertEquals(0, leftDockedLandscape.activeCount)
+    }
+
+    @Test
+    fun keepsMasksActiveWhenWindowIsFlushWithEdgeOrSlightlyProtruding() {
+        // Flush with right screen edge (0% overflow)
+        val flushRight = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(202, 840, 1440, 2511),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertFalse(flushRight.hiddenForEdgeDock)
+        assertTrue(flushRight.activeCount > 0)
+
+        // Slight 15% protrusion past left edge (width = 1000, overflow = 150)
+        val slightLeftOverflow = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(-150, 840, 850, 2511),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertFalse(slightLeftOverflow.hiddenForEdgeDock)
+        assertTrue(slightLeftOverflow.activeCount > 0)
+    }
+
     private fun assertNoOverlap(rects: List<PixelRect>) {
         for (i in rects.indices) {
             for (j in i + 1 until rects.size) {

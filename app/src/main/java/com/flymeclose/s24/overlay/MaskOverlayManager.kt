@@ -42,6 +42,7 @@ class MaskOverlayManager(
 
     private val views = EnumMap<Slot, View>(Slot::class.java)
     private val layoutParams = EnumMap<Slot, WindowManager.LayoutParams>(Slot::class.java)
+    private val lastBgColors = EnumMap<Slot, Int>(Slot::class.java)
 
     private var activeTaskId: Int = -1
     private var recentlyClosedTaskId: Int = -1
@@ -49,6 +50,9 @@ class MaskOverlayManager(
 
     private val _overlayStatus = MutableStateFlow("已移除 (零占用)")
     val overlayStatus: StateFlow<String> = _overlayStatus.asStateFlow()
+
+    private val _isEdgeDockedPaused = MutableStateFlow(false)
+    val isEdgeDockedPaused: StateFlow<Boolean> = _isEdgeDockedPaused.asStateFlow()
 
     fun update(info: FreeformWindowInfo, settings: OverlaySettings) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -113,10 +117,15 @@ class MaskOverlayManager(
             imeSafetyBufferPx = imeBufferPx
         )
 
-        if (plan.hiddenForIme) {
-            hideAllInternal("已暂停 (避让软键盘)")
+        if (plan.hiddenForEdgeDock) {
+            hideAllInternal("已暂停 (小窗贴边)", edgeDocked = true)
             return
         }
+        if (plan.hiddenForIme) {
+            hideAllInternal("已暂停 (避让软键盘)", edgeDocked = false)
+            return
+        }
+        _isEdgeDockedPaused.value = false
 
         activeTaskId = info.taskId
         val tintColor = if (settings.debugRedOverlay) DEBUG_RED_COLOR else Color.TRANSPARENT
@@ -149,14 +158,18 @@ class MaskOverlayManager(
                 windowManager.addView(view, params)
                 views[slot] = view
                 layoutParams[slot] = params
+                lastBgColors[slot] = bgColor
             }.onFailure {
                 ShizukuFreeformClient.appendClientLog(
                     "MaskOverlay addView($slot) failed: ${it.javaClass.simpleName}: ${it.message}"
                 )
             }
         } else {
-            existingView.setWillNotDraw(bgColor == Color.TRANSPARENT)
-            existingView.setBackgroundColor(bgColor)
+            if (lastBgColors[slot] != bgColor) {
+                existingView.setWillNotDraw(bgColor == Color.TRANSPARENT)
+                existingView.setBackgroundColor(bgColor)
+                lastBgColors[slot] = bgColor
+            }
             val changed =
                 existingParams.x != rect.left ||
                     existingParams.y != rect.top ||
@@ -181,6 +194,7 @@ class MaskOverlayManager(
     private fun removeSlot(slot: Slot) {
         val view = views.remove(slot)
         layoutParams.remove(slot)
+        lastBgColors.remove(slot)
         if (view != null) {
             runCatching {
                 windowManager.removeViewImmediate(view)
@@ -190,11 +204,12 @@ class MaskOverlayManager(
         }
     }
 
-    private fun hideAllInternal(reason: String) {
+    private fun hideAllInternal(reason: String, edgeDocked: Boolean = false) {
         activeTaskId = -1
         for (slot in Slot.entries) {
             removeSlot(slot)
         }
+        _isEdgeDockedPaused.value = edgeDocked
         _overlayStatus.value = reason
     }
 

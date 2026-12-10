@@ -34,6 +34,8 @@ class ImeProbe {
 
     private var lastImmHeight: Int = 0
     private val cachedImmBounds = Rect()
+    private var lastDumpImeShown: Boolean = false
+    private val cachedDumpImeBounds = Rect()
 
     private val dumpReaderExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ImeDumpReader").apply { isDaemon = true }
@@ -152,7 +154,18 @@ class ImeProbe {
             ?: return ImeProbeResult(source = "imm_dump_failed")
         val isShown = ImeDumpParser.parseInputMethodDump(immDump)
         if (!isShown) {
+            lastDumpImeShown = false
+            cachedDumpImeBounds.setEmpty()
             return ImeProbeResult(visible = false, height = 0, bounds = Rect(), source = "IBinder.dump(input_method=false)")
+        }
+
+        if (lastDumpImeShown && !cachedDumpImeBounds.isEmpty) {
+            return ImeProbeResult(
+                visible = true,
+                height = cachedDumpImeBounds.height(),
+                bounds = Rect(cachedDumpImeBounds),
+                source = "IBinder.dump(cached)"
+            )
         }
 
         val win = windowBinder
@@ -160,14 +173,23 @@ class ImeProbe {
             val winDump = dumpBinderFiltered(win, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
             if (!winDump.isNullOrEmpty()) {
                 val parsed = ImeDumpParser.parseWindowDumpForImeBounds(winDump)
+                val rect = Rect(parsed.left, parsed.top, parsed.right, parsed.bottom)
+                lastDumpImeShown = true
+                if (parsed.visible && parsed.height > 0) {
+                    cachedDumpImeBounds.set(rect)
+                } else {
+                    cachedDumpImeBounds.setEmpty()
+                }
                 return ImeProbeResult(
                     visible = true,
                     height = parsed.height,
-                    bounds = Rect(parsed.left, parsed.top, parsed.right, parsed.bottom),
+                    bounds = rect,
                     source = "IBinder.dump(window)"
                 )
             }
         }
+        lastDumpImeShown = true
+        cachedDumpImeBounds.setEmpty()
         return ImeProbeResult(visible = true, height = 0, bounds = Rect(), source = "IBinder.dump(input_method=true)")
     }
 
@@ -206,6 +228,13 @@ class ImeProbe {
         } finally {
             pipe?.forEach { pfd -> runCatching { pfd.close() } }
         }
+    }
+
+    fun resetCache() {
+        lastImmHeight = 0
+        cachedImmBounds.setEmpty()
+        lastDumpImeShown = false
+        cachedDumpImeBounds.setEmpty()
     }
 
     fun shutdown() {

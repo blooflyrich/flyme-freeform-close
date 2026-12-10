@@ -8,13 +8,23 @@ data class MaskLayoutPlan(
     val left: PixelRect? = null,
     val right: PixelRect? = null,
     val hiddenForIme: Boolean = false,
-    val imeClipped: Boolean = false
+    val imeClipped: Boolean = false,
+    val hiddenForEdgeDock: Boolean = false
 ) {
     val activeCount: Int
         get() = listOf(top, bottom, left, right).count { it != null }
 }
 
 object MaskGeometryCalculator {
+    const val EDGE_DOCK_OVERFLOW_RATIO = 0.40f
+
+    fun isEdgeDocked(freeformBounds: PixelRect, screenWidth: Int): Boolean {
+        if (screenWidth <= 0 || freeformBounds.width <= 0) return false
+        val overflowLeft = (-freeformBounds.left).coerceAtLeast(0)
+        val overflowRight = (freeformBounds.right - screenWidth).coerceAtLeast(0)
+        val maxOverflow = maxOf(overflowLeft, overflowRight)
+        return maxOverflow >= freeformBounds.width * EDGE_DOCK_OVERFLOW_RATIO
+    }
 
     fun compute(
         screenWidth: Int,
@@ -29,6 +39,9 @@ object MaskGeometryCalculator {
     ): MaskLayoutPlan {
         if (screenWidth <= 0 || screenHeight <= 0 || !freeformBounds.isValidPositive) {
             return MaskLayoutPlan()
+        }
+        if (isEdgeDocked(freeformBounds, screenWidth)) {
+            return MaskLayoutPlan(hiddenForEdgeDock = true)
         }
 
         val usableLeft = edgeGestureMarginPx.coerceIn(0, screenWidth / 3)

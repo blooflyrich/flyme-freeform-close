@@ -80,9 +80,7 @@ data class FreeformWindowInfo(
             focused == other.focused &&
             imeVisible == other.imeVisible &&
             imeHeight == other.imeHeight &&
-            imeBounds == other.imeBounds &&
-            imeSource == other.imeSource &&
-            sourceApi == other.sourceApi
+            imeBounds == other.imeBounds
     }
 
     companion object {

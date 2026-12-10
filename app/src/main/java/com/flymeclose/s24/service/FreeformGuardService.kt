@@ -172,10 +172,10 @@ class FreeformGuardService : Service() {
                 maskOverlayManager.update(info, settings)
                 val summary = if (info.hasFreeform) {
                     val pkg = info.packageName.ifBlank { "task#${info.taskId}" }
-                    if (info.imeVisible) {
-                        "已识别小窗 ($pkg) · 键盘避让"
-                    } else {
-                        "监控中 · 已开启外部拦截 ($pkg)"
+                    when {
+                        maskOverlayManager.isEdgeDockedPaused.value -> "已识别小窗 ($pkg) · 贴边暂停"
+                        info.imeVisible -> "已识别小窗 ($pkg) · 键盘避让"
+                        else -> "监控中 · 已开启外部拦截 ($pkg)"
                     }
                 } else {
                     "监控中 · 当前无小窗"

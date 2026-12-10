@@ -11,6 +11,7 @@ interface IFreeformService {
     boolean closeTask(int taskId);
     void setFallbackPollIntervalMs(long intervalMs);
     void setPollingPaused(boolean paused);
+    void setLogStreamingEnabled(boolean enabled);
     List<String> getRecentLogs();
     String dumpDiagnostics();
 }

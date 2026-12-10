@@ -17,6 +17,7 @@ import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 enum class ServiceConnectionState {
     SHIZUKU_NOT_RUNNING,
@@ -32,6 +33,10 @@ object ShizukuFreeformClient {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "ShizukuClientIo").apply { isDaemon = true }
+    }
+    private val logDeque = ArrayDeque<String>(MAX_UI_LOGS)
 
     private val _connectionState = MutableStateFlow(ServiceConnectionState.SHIZUKU_NOT_RUNNING)
     val connectionState: StateFlow<ServiceConnectionState> = _connectionState.asStateFlow()
@@ -94,12 +99,15 @@ object ShizukuFreeformClient {
             appendClientLog("UserService connected: $name")
             runCatching {
                 svc.registerCallback(callback)
+                svc.setLogStreamingEnabled(uiForegroundActive)
                 if (pendingPollingPaused) {
                     svc.setPollingPaused(true)
                 }
-                val remoteLogs = svc.recentLogs.orEmpty()
-                if (remoteLogs.isNotEmpty()) {
-                    mergeRemoteLogs(remoteLogs)
+                if (uiForegroundActive) {
+                    val remoteLogs = svc.recentLogs.orEmpty()
+                    if (remoteLogs.isNotEmpty()) {
+                        mergeRemoteLogs(remoteLogs)
+                    }
                 }
                 _windowInfo.value = svc.queryCurrentState()
             }.onFailure {
@@ -251,7 +259,24 @@ object ShizukuFreeformClient {
 
     fun setUiForegroundActive(active: Boolean) {
         uiForegroundActive = active
+        val svc = service
+        if (svc != null) {
+            ioExecutor.execute {
+                runCatching {
+                    svc.setLogStreamingEnabled(active)
+                    if (active) {
+                        val remoteLogs = svc.recentLogs.orEmpty()
+                        if (remoteLogs.isNotEmpty()) {
+                            mergeRemoteLogs(remoteLogs)
+                        }
+                    }
+                }
+            }
+        }
         if (active) {
+            synchronized(logDeque) {
+                _logs.value = logDeque.toList()
+            }
             init()
             evaluateConnectionState()
             if (_connectionState.value == ServiceConnectionState.DISCONNECTED) {
@@ -333,7 +358,10 @@ object ShizukuFreeformClient {
     }
 
     fun clearLogs() {
-        _logs.value = emptyList()
+        synchronized(logDeque) {
+            logDeque.clear()
+            _logs.value = emptyList()
+        }
     }
 
     fun appendClientLog(msg: String) {
@@ -342,16 +370,34 @@ object ShizukuFreeformClient {
     }
 
     private fun mergeRemoteLogs(remoteLogs: List<String>) {
-        synchronized(this) {
-            val combined = (_logs.value + remoteLogs).distinct().takeLast(MAX_UI_LOGS)
-            _logs.value = combined
+        synchronized(logDeque) {
+            val seen = HashSet<String>(logDeque.size + remoteLogs.size)
+            for (line in logDeque) {
+                seen.add(line)
+            }
+            for (line in remoteLogs) {
+                if (seen.add(line)) {
+                    if (logDeque.size >= MAX_UI_LOGS) {
+                        logDeque.removeFirst()
+                    }
+                    logDeque.addLast(line)
+                }
+            }
+            if (uiForegroundActive) {
+                _logs.value = logDeque.toList()
+            }
         }
     }
 
     private fun appendLogRaw(line: String) {
-        synchronized(this) {
-            val updated = (_logs.value + line).takeLast(MAX_UI_LOGS)
-            _logs.value = updated
+        synchronized(logDeque) {
+            if (logDeque.size >= MAX_UI_LOGS) {
+                logDeque.removeFirst()
+            }
+            logDeque.addLast(line)
+            if (uiForegroundActive) {
+                _logs.value = logDeque.toList()
+            }
         }
     }
 }
