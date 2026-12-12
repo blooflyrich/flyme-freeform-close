@@ -71,16 +71,29 @@ data class FreeformWindowInfo(
             taskId == other.taskId &&
             packageName == other.packageName &&
             activityName == other.activityName &&
-            bounds == other.bounds &&
-            rootBounds == other.rootBounds &&
-            appBounds == other.appBounds &&
+            rectEquals(bounds, other.bounds) &&
+            rectEquals(rootBounds, other.rootBounds) &&
+            rectEquals(appBounds, other.appBounds) &&
             windowingMode == other.windowingMode &&
             displayId == other.displayId &&
             visible == other.visible &&
             focused == other.focused &&
             imeVisible == other.imeVisible &&
             imeHeight == other.imeHeight &&
-            imeBounds == other.imeBounds
+            rectEquals(imeBounds, other.imeBounds)
+    }
+
+    fun sameOverlayGeometryAs(other: FreeformWindowInfo): Boolean {
+        return hasFreeform == other.hasFreeform &&
+            taskId == other.taskId &&
+            packageName == other.packageName &&
+            rectEquals(bounds, other.bounds) &&
+            windowingMode == other.windowingMode &&
+            displayId == other.displayId &&
+            visible == other.visible &&
+            imeVisible == other.imeVisible &&
+            imeHeight == other.imeHeight &&
+            rectEquals(imeBounds, other.imeBounds)
     }
 
     companion object {
@@ -93,6 +106,10 @@ data class FreeformWindowInfo(
             override fun newArray(size: Int): Array<FreeformWindowInfo?> {
                 return arrayOfNulls(size)
             }
+        }
+
+        private fun rectEquals(a: Rect, b: Rect): Boolean {
+            return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
         }
 
         private fun readRectInts(parcel: Parcel): Rect {

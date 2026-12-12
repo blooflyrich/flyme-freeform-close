@@ -39,6 +39,8 @@ class FreeformGuardService : Service() {
 
     private lateinit var maskOverlayManager: MaskOverlayManager
     private lateinit var notificationManager: NotificationManager
+    private lateinit var openPendingIntent: PendingIntent
+    private lateinit var stopPendingIntent: PendingIntent
 
     private var lastNotifSummary: String = ""
     private var loopsStarted = false
@@ -79,6 +81,23 @@ class FreeformGuardService : Service() {
         notificationManager = getSystemService(NotificationManager::class.java)
         ensureNotificationChannel()
 
+        val openIntent = Intent(this, MainActivity::class.java)
+        openPendingIntent = PendingIntent.getActivity(
+            this,
+            10,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(this, FreeformGuardService::class.java).apply {
+            action = ACTION_STOP
+        }
+        stopPendingIntent = PendingIntent.getService(
+            this,
+            11,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         maskOverlayManager = MaskOverlayManager(this) { taskId ->
             serviceScope.launch(Dispatchers.IO) {
                 ShizukuFreeformClient.closeTaskById(taskId)
@@ -108,9 +127,10 @@ class FreeformGuardService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIF_ID,
-            buildNotification("监控中 · 当前无小窗"),
+            buildNotification(INITIAL_NOTIF_SUMMARY),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
+        lastNotifSummary = INITIAL_NOTIF_SUMMARY
 
         if (!Settings.canDrawOverlays(this)) {
             ShizukuFreeformClient.appendClientLog("FreeformGuardService stopped: SYSTEM_ALERT_WINDOW not granted")
@@ -182,7 +202,9 @@ class FreeformGuardService : Service() {
                 }
                 if (summary != lastNotifSummary) {
                     lastNotifSummary = summary
-                    notificationManager.notify(NOTIF_ID, buildNotification(summary))
+                    if (shouldPostNotificationUpdates()) {
+                        notificationManager.notify(NOTIF_ID, buildNotification(summary))
+                    }
                 }
             }
         }
@@ -200,32 +222,21 @@ class FreeformGuardService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(contentText: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java)
-        val openPi = PendingIntent.getActivity(
-            this,
-            10,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopIntent = Intent(this, FreeformGuardService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val stopPi = PendingIntent.getService(
-            this,
-            11,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun shouldPostNotificationUpdates(): Boolean {
+        if (!notificationManager.areNotificationsEnabled()) return false
+        val channel = notificationManager.getNotificationChannel(CHANNEL_ID)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
+    private fun buildNotification(contentText: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_freeform)
             .setContentTitle(getString(R.string.tile_label))
             .setContentText(contentText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openPi)
-            .addAction(0, "停止服务", stopPi)
+            .setContentIntent(openPendingIntent)
+            .addAction(0, "停止服务", stopPendingIntent)
             .build()
     }
 
@@ -233,6 +244,7 @@ class FreeformGuardService : Service() {
         private const val CHANNEL_ID = "freeform_guard_channel"
         private const val NOTIF_ID = 2401
         private const val ACTION_STOP = "com.flymeclose.s24.action.STOP_GUARD"
+        private const val INITIAL_NOTIF_SUMMARY = "监控中 · 当前无小窗"
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()

@@ -62,6 +62,9 @@ object ShizukuFreeformClient {
     @Volatile
     private var pendingPollingPaused = false
 
+    @Volatile
+    private var bindRequested = false
+
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(BuildConfig.APPLICATION_ID, FreeformUserService::class.java.name)
@@ -88,34 +91,53 @@ object ShizukuFreeformClient {
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            if (binder == null || !binder.pingBinder()) {
+            bindRequested = false
+            if (binder == null || !binder.isBinderAlive) {
                 appendClientLog("onServiceConnected received dead binder")
                 _connectionState.value = ServiceConnectionState.DISCONNECTED
+                return
+            }
+            if (!guardServiceActive && !uiForegroundActive) {
+                appendClientLog("onServiceConnected ignored: no active guard or UI")
+                unbind()
                 return
             }
             val svc = IFreeformService.Stub.asInterface(binder)
             service = svc
             _connectionState.value = ServiceConnectionState.CONNECTED
             appendClientLog("UserService connected: $name")
-            runCatching {
-                svc.registerCallback(callback)
-                svc.setLogStreamingEnabled(uiForegroundActive)
-                if (pendingPollingPaused) {
-                    svc.setPollingPaused(true)
-                }
-                if (uiForegroundActive) {
-                    val remoteLogs = svc.recentLogs.orEmpty()
-                    if (remoteLogs.isNotEmpty()) {
-                        mergeRemoteLogs(remoteLogs)
+            ioExecutor.execute {
+                if (service !== svc || !binder.pingBinder()) {
+                    if (service === svc) {
+                        service = null
+                        _connectionState.value = ServiceConnectionState.DISCONNECTED
                     }
+                    return@execute
                 }
-                _windowInfo.value = svc.queryCurrentState()
-            }.onFailure {
-                appendClientLog("registerCallback/query failed: ${it.message}")
+                runCatching {
+                    svc.registerCallback(callback)
+                    svc.setLogStreamingEnabled(uiForegroundActive)
+                    if (pendingPollingPaused) {
+                        svc.setPollingPaused(true)
+                    }
+                    if (uiForegroundActive) {
+                        val remoteLogs = svc.recentLogs.orEmpty()
+                        if (remoteLogs.isNotEmpty()) {
+                            mergeRemoteLogs(remoteLogs)
+                        }
+                    }
+                    val currentState = svc.queryCurrentState()
+                    if (service === svc && currentState != null) {
+                        _windowInfo.value = currentState
+                    }
+                }.onFailure {
+                    appendClientLog("registerCallback/query failed: ${it.message}")
+                }
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            bindRequested = false
             appendClientLog("UserService disconnected: $name")
             service = null
             _windowInfo.value = FreeformWindowInfo()
@@ -136,6 +158,7 @@ object ShizukuFreeformClient {
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        bindRequested = false
         appendClientLog("Shizuku binder dead")
         service = null
         _windowInfo.value = FreeformWindowInfo()
@@ -184,7 +207,7 @@ object ShizukuFreeformClient {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
         _connectionState.value = if (granted) {
-            if (_connectionState.value == ServiceConnectionState.BINDING) {
+            if (bindRequested && _connectionState.value == ServiceConnectionState.BINDING) {
                 ServiceConnectionState.BINDING
             } else {
                 ServiceConnectionState.DISCONNECTED
@@ -231,16 +254,32 @@ object ShizukuFreeformClient {
             return
         }
         if (service?.asBinder()?.pingBinder() == true) {
+            bindRequested = false
             _connectionState.value = ServiceConnectionState.CONNECTED
             return
         }
+        if (bindRequested && _connectionState.value == ServiceConnectionState.BINDING) {
+            return
+        }
+        bindRequested = true
         _connectionState.value = ServiceConnectionState.BINDING
         appendClientLog("Binding UserService (${FreeformUserService::class.java.simpleName})...")
-        runCatching {
-            Shizuku.bindUserService(userServiceArgs, serviceConnection)
-        }.onFailure {
-            appendClientLog("bindUserService failed: ${it.javaClass.simpleName}: ${it.message}")
-            _connectionState.value = ServiceConnectionState.DISCONNECTED
+        ioExecutor.execute {
+            if (!bindRequested) return@execute
+            if (service?.asBinder()?.isBinderAlive == true) {
+                bindRequested = false
+                _connectionState.value = ServiceConnectionState.CONNECTED
+                return@execute
+            }
+            runCatching {
+                Shizuku.bindUserService(userServiceArgs, serviceConnection)
+            }.onFailure {
+                bindRequested = false
+                appendClientLog("bindUserService failed: ${it.javaClass.simpleName}: ${it.message}")
+                if (service == null) {
+                    _connectionState.value = ServiceConnectionState.DISCONNECTED
+                }
+            }
         }
     }
 
@@ -290,25 +329,35 @@ object ShizukuFreeformClient {
     fun setPollingPaused(paused: Boolean) {
         pendingPollingPaused = paused
         val svc = service ?: return
-        runCatching {
-            svc.setPollingPaused(paused)
-        }.onFailure {
-            appendClientLog("setPollingPaused($paused) failed: ${it.message}")
+        ioExecutor.execute {
+            runCatching {
+                svc.setPollingPaused(paused)
+            }.onFailure {
+                appendClientLog("setPollingPaused($paused) failed: ${it.message}")
+            }
         }
     }
 
     fun unbind() {
+        bindRequested = false
         val svc = service
         service = null
-        if (svc != null) {
-            runCatching { svc.unregisterCallback(callback) }
-        }
-        runCatching {
-            Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
-        }
         _windowInfo.value = FreeformWindowInfo()
+        if (_connectionState.value == ServiceConnectionState.BINDING ||
+            _connectionState.value == ServiceConnectionState.CONNECTED
+        ) {
+            _connectionState.value = ServiceConnectionState.DISCONNECTED
+        }
         evaluateConnectionState()
         appendClientLog("UserService unbound")
+        ioExecutor.execute {
+            if (svc != null) {
+                runCatching { svc.unregisterCallback(callback) }
+            }
+            runCatching {
+                Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
+            }
+        }
     }
 
     fun refreshNow(): FreeformWindowInfo? {

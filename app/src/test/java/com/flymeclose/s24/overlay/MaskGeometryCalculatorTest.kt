@@ -196,6 +196,95 @@ class MaskGeometryCalculatorTest {
         assertTrue(slightLeftOverflow.activeCount > 0)
     }
 
+    @Test
+    fun keepsTopAndSideMasksActiveWithRealS24UCyImeBoundsAndGuardsFullscreenContainer() {
+        val cyImePlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(150, 250, 1290, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 30
+        )
+        assertFalse(cyImePlan.hiddenForIme)
+        assertTrue(cyImePlan.imeClipped)
+        assertEquals(4, cyImePlan.activeCount)
+        assertEquals(PixelRect(72, 0, 1368, 190), cyImePlan.top)
+        assertEquals(PixelRect(72, 1960, 1368, 1999), cyImePlan.bottom)
+        assertNoOverlap(listOfNotNull(cyImePlan.top, cyImePlan.bottom, cyImePlan.left, cyImePlan.right))
+
+        // Defensive guard if a fullscreen IME container frame [0,129,1440,3120] ever slips through
+        val fallbackFromHeightPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(150, 250, 1290, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 129, 1440, 3120),
+            imeSafetyBufferPx = 30
+        )
+        assertFalse(fallbackFromHeightPlan.hiddenForIme)
+        assertTrue(fallbackFromHeightPlan.imeClipped)
+        assertEquals(PixelRect(72, 0, 1368, 190), fallbackFromHeightPlan.top)
+        assertEquals(PixelRect(72, 1960, 1368, 1999), fallbackFromHeightPlan.bottom)
+    }
+
+    @Test
+    fun activeRectsMatchesActiveCountAcrossPlans() {
+        val fourStripPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 500, 1220, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertEquals(4, fourStripPlan.activeCount)
+        assertEquals(
+            listOf(
+                fourStripPlan.top!!,
+                fourStripPlan.bottom!!,
+                fourStripPlan.left!!,
+                fourStripPlan.right!!
+            ),
+            fourStripPlan.activeRects()
+        )
+        assertNoOverlap(fourStripPlan.activeRects())
+
+        val singleStripPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(50, 20, 1400, 2000),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertEquals(1, singleStripPlan.activeCount)
+        assertEquals(listOf(singleStripPlan.bottom!!), singleStripPlan.activeRects())
+
+        val dockedPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(1320, 840, 2558, 2511),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect()
+        )
+        assertEquals(0, dockedPlan.activeCount)
+        assertTrue(dockedPlan.activeRects().isEmpty())
+    }
+
     private fun assertNoOverlap(rects: List<PixelRect>) {
         for (i in rects.indices) {
             for (j in i + 1 until rects.size) {

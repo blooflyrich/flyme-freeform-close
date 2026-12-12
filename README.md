@@ -12,14 +12,15 @@
   - 版本无关的 `oneway ITaskStackListener` Binder 监听任务栈变化，并配合活动期轻量轮询同步拖拽/缩放后的窗口位置。
 - **四边透明拦截遮罩（`MaskOverlayManager`）**：
   - 无小窗时完全移除视图、零内存/显存占用；仅在存在活跃小窗时动态挂载 **上、下、左、右 4 条透明 `View`**（`TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN | FLAG_LAYOUT_NO_LIMITS`，不使用 `FLAG_NOT_TOUCHABLE`）。
+  - 透明态清空背景并启用 `WILL_NOT_DRAW` 实现挂载后零重绘，同时规避 Android 16 全屏单窗模式触发的 `FLAG_WINDOW_IS_OBSCURED` 拦截干扰。
   - 支持围绕小窗外扩安全边距（默认 `20dp`，保留边角缩放热区）与屏幕侧边手势避让（默认 `24dp`，避免挡住系统侧滑返回 / One Hand Operation +）。
-  - 仅单指干净轻点（位移 ≤ `scaledTouchSlop` 且按下 `< 300ms`）触发 `IActivityTaskManager.removeTask(taskId)` 秒关小窗并立即撤除遮罩；滑动或长按忽略。
-- **贴边暂存自动避让**：当三星小窗被左滑或右滑拖到屏幕边缘「贴边隐藏/暂存」（窗口宽度 ≥ 40% 移出屏外）时自动撤除遮罩、通知显示「贴边暂停」，避免点击外部误关；点开或拖回屏内后自动恢复遮罩（多小窗并存时优先屏内正常小窗）。
-- **软键盘智能避让与无缝恢复**：通过 `IInputMethodManager` 反射（及流式 `IBinder.dump` 兜底）实时感知软键盘弹出与边界，底部键盘自动收缩下遮罩，悬浮键盘或边界未知时整组隐藏遮罩，打字不误关；键盘弹出期间启用 `80ms` 超轻量 IME 快检，收起键盘后无缝恢复遮罩。
+  - 触摸判定采用预缓存的平方阈值 `touchSlopSq`，仅单指干净轻点（位移 ≤ `scaledTouchSlop` 且按下 `< 300ms`）触发 `IActivityTaskManager.removeTask(taskId)` 秒关小窗并立即撤除遮罩；滑动或长按忽略。
+- **贴边暂存自动避让**：当三星小窗被左滑或右滑拖到屏幕边缘「贴边隐藏/暂存」（窗口宽度 ≥ 40% 移出屏外）时自动撤除遮罩、通知显示「贴边暂停」，挂机期间轮询自动降至 `1300ms`；点开或拖回屏内触发状态事件时立即开启短时 `65ms` 唤醒突发窗口（`1.2s`），确保拖回后极速恢复遮罩、立刻点击外部不穿透（多小窗并存时优先屏内正常小窗）。
+- **软键盘智能避让与无缝恢复**：通过 `IInputMethodManager` 反射及 Display #0 流式 `IBinder.dump`（`window displays` `mImeControlTarget` / `InsetsSource type=ime` 与早停解析，结合 `mGivenVisibleInsets` / `mGivenContentInsets` 精确计算实际可见高度，兼容 CyIME 等第三方输入法）实时感知软键盘弹出与收起，底部键盘自动收缩下遮罩，悬浮键盘或边界未知时整组隐藏遮罩，打字不误关；键盘弹出期间启用 `85ms` 轻量 IME 快检，收起键盘后无缝恢复遮罩并做边界复检。
 - **极致轻量化与省电优化**：
-  - 无小窗时纯事件驱动、**0 定时轮询**；息屏自动撤罩并暂停探针；关闭总开关且退后台后自动解绑退出 Shizuku 子进程。
-  - `FreeformProbeEngine` 全反射字段/方法缓存、非小窗任务快速跳过、贴边挂机跳过 IME 探测、后台按需日志 IPC，Release APK 经 R8 裁剪仅约 **2.3 MB**。
-  - 提供 `specialUse` 前台保活服务、控制中心快捷磁贴、以及半透明红色调试可视化开关（`#33FF0000`）。
+  - 无小窗且监听器就绪时纯事件驱动、**0 定时轮询**；正常小窗活跃期 `300ms` 灵敏跟踪，静止 ≥ `3s` 自动平滑退避至 `800ms`；息屏彻底注销 `ITaskStackListener` 并撤罩暂停探针，亮屏即时恢复；突发任务栈回调通过 `AtomicBoolean` 合并防抖（活跃期 `45ms` / 空闲期 `80ms`）。
+  - `FreeformProbeEngine` 全反射字段/方法缓存、先以原始类型剪枝跳过约 90% 后台不可见任务、`FreeformWindowInfo` 在主界面退后台后仅几何变化才广播 IPC，配合异步 `oneway` Binder 调用消除主线程阻塞。
+  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴与半透明红色调试可视化开关（`#33FF0000`），Release APK 经 R8 裁剪约 **2.33 MB**。
 
 ---
 
@@ -43,6 +44,12 @@
 ```
 
 > **Windows 提示**：如果本机路径包含中文字符，AGP 编译 `.aidl` 时可能触发 `MalformedInputException`。请将工程放在纯英文路径下构建，或使用 `subst` 映射临时英文盘符后再执行 Gradle。
+
+---
+
+## 项目进度
+
+版本演进、性能优化明细与 S24 Ultra 实机验收记录请参见 [PROGRESS.md](PROGRESS.md)。
 
 ---
 

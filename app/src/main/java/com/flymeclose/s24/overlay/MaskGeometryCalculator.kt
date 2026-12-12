@@ -12,7 +12,19 @@ data class MaskLayoutPlan(
     val hiddenForEdgeDock: Boolean = false
 ) {
     val activeCount: Int
-        get() = listOf(top, bottom, left, right).count { it != null }
+        get() = (if (top != null) 1 else 0) +
+            (if (bottom != null) 1 else 0) +
+            (if (left != null) 1 else 0) +
+            (if (right != null) 1 else 0)
+
+    fun activeRects(): List<PixelRect> {
+        val list = ArrayList<PixelRect>(4)
+        top?.takeIf { it.isValidPositive }?.let { list.add(it) }
+        bottom?.takeIf { it.isValidPositive }?.let { list.add(it) }
+        left?.takeIf { it.isValidPositive }?.let { list.add(it) }
+        right?.takeIf { it.isValidPositive }?.let { list.add(it) }
+        return list
+    }
 }
 
 object MaskGeometryCalculator {
@@ -58,14 +70,24 @@ object MaskGeometryCalculator {
         } else {
             val hasValidBounds = imeBounds.isValidPositive
             if (hasValidBounds) {
-                val isFloatingIme =
-                    imeBounds.width < (screenWidth * 0.75f).toInt() ||
-                        imeBounds.bottom < screenHeight - (screenHeight / 8)
-                if (isFloatingIme) {
-                    return MaskLayoutPlan(hiddenForIme = true)
+                val isFullScreenContainerBounds = imeBounds.height >= (screenHeight * 0.85f).toInt()
+                if (isFullScreenContainerBounds) {
+                    if (imeHeightPx in 1 until (screenHeight * 0.85f).toInt()) {
+                        usableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                        imeClipped = true
+                    } else {
+                        return MaskLayoutPlan(hiddenForIme = true)
+                    }
+                } else {
+                    val isFloatingIme =
+                        imeBounds.width < (screenWidth * 0.75f).toInt() ||
+                            imeBounds.bottom < screenHeight - (screenHeight / 8)
+                    if (isFloatingIme) {
+                        return MaskLayoutPlan(hiddenForIme = true)
+                    }
+                    usableBottom = (imeBounds.top - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                    imeClipped = true
                 }
-                usableBottom = (imeBounds.top - imeSafetyBufferPx).coerceIn(0, screenHeight)
-                imeClipped = true
             } else if (imeHeightPx > 0) {
                 usableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
                 imeClipped = true

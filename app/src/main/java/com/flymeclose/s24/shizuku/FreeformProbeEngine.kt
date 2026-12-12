@@ -34,6 +34,40 @@ class FreeformProbeEngine {
         val boundsField: Field? = findField(cls, "bounds")
         val configurationField: Field? = findField(cls, "configuration")
 
+        private val displayIdIsPrimitiveInt = displayIdField?.type == Int::class.javaPrimitiveType
+        private val visibleIsPrimitiveBool = visibleField?.type == Boolean::class.javaPrimitiveType
+        private val taskIdIsPrimitiveInt = taskIdField?.type == Int::class.javaPrimitiveType
+        private val focusedIsPrimitiveBool = focusedField?.type == Boolean::class.javaPrimitiveType
+        private val numActivitiesIsPrimitiveInt = numActivitiesField?.type == Int::class.javaPrimitiveType
+
+        fun readDisplayId(item: Any): Int {
+            val f = displayIdField ?: return 0
+            return if (displayIdIsPrimitiveInt) f.getInt(item) else (f.get(item) as? Int) ?: 0
+        }
+
+        fun readVisible(item: Any): Boolean {
+            val f = visibleField
+            if (f != null) {
+                return if (visibleIsPrimitiveBool) f.getBoolean(item) else (f.get(item) as? Boolean) ?: false
+            }
+            return (isVisibleMethod?.invoke(item) as? Boolean) ?: false
+        }
+
+        fun readTaskId(item: Any): Int {
+            val f = taskIdField ?: return -1
+            return if (taskIdIsPrimitiveInt) f.getInt(item) else (f.get(item) as? Int) ?: -1
+        }
+
+        fun readFocused(item: Any): Boolean {
+            val f = focusedField ?: return false
+            return if (focusedIsPrimitiveBool) f.getBoolean(item) else (f.get(item) as? Boolean) ?: false
+        }
+
+        fun readNumActivities(item: Any): Int {
+            val f = numActivitiesField ?: return 0
+            return if (numActivitiesIsPrimitiveInt) f.getInt(item) else (f.get(item) as? Int) ?: 0
+        }
+
         companion object {
             private fun findField(startClass: Class<*>, name: String): Field? {
                 var cls: Class<*>? = startClass
@@ -146,37 +180,34 @@ class FreeformProbeEngine {
         var fallbackScreenW = 0
 
         for (idx in rawList.indices) {
-            val item = rawList[idx]
+            val item = rawList[idx] ?: continue
             val fields = getTaskFieldCache(item.javaClass)
 
-            val displayId = (fields.displayIdField?.get(item) as? Int) ?: 0
-            if (displayId != 0) continue
+            if (fields.readDisplayId(item) != 0) continue
+            if (!fields.readVisible(item)) continue
 
             val config = fields.configurationField?.get(item) as? Configuration ?: continue
             val winCfg = windowConfigField?.get(config) ?: continue
             val windowingMode = (getWinModeMethod?.invoke(winCfg) as? Int) ?: 0
 
             if (windowingMode == 1) {
-                val maxW = (getMaxBoundsMethod?.invoke(winCfg) as? Rect)?.width() ?: 0
-                val w = if (maxW > 0) {
-                    maxW
-                } else {
-                    (getWinBoundsMethod?.invoke(winCfg) as? Rect)?.width()
-                        ?: (fields.boundsField?.get(item) as? Rect)?.width()
-                        ?: 0
-                }
-                if (w > fallbackScreenW) {
-                    fallbackScreenW = w
+                if (fallbackScreenW == 0) {
+                    val maxW = (getMaxBoundsMethod?.invoke(winCfg) as? Rect)?.width() ?: 0
+                    val w = if (maxW > 0) {
+                        maxW
+                    } else {
+                        (getWinBoundsMethod?.invoke(winCfg) as? Rect)?.width()
+                            ?: (fields.boundsField?.get(item) as? Rect)?.width()
+                            ?: 0
+                    }
+                    if (w > 0) {
+                        fallbackScreenW = w
+                    }
                 }
                 continue
             }
 
             if (windowingMode != FreeformTaskSelector.WINDOWING_MODE_FREEFORM) continue
-
-            val visible = (fields.visibleField?.get(item) as? Boolean)
-                ?: (fields.isVisibleMethod?.invoke(item) as? Boolean)
-                ?: false
-            if (!visible) continue
 
             extractFreeformSnapshot(item, idx, fields, winCfg, windowingMode, log)?.let {
                 freeformSnapshots.add(it)
@@ -197,11 +228,11 @@ class FreeformProbeEngine {
         return FreeformTaskSelector.selectTopFreeform(resolvedSnapshots) to sourceApi
     }
 
-    private fun fetchTaskObjects(atm: Any, log: (String) -> Unit): Pair<List<Any>, String> {
+    private fun fetchTaskObjects(atm: Any, log: (String) -> Unit): Pair<List<*>, String> {
         cachedFetchStrategy?.let { strategy ->
             val res = runCatching { strategy.method.invoke(atm, *strategy.args) as? List<*> }
             if (res.isSuccess) {
-                return res.getOrNull()?.filterNotNull().orEmpty() to strategy.sourceApi
+                return res.getOrNull().orEmpty() to strategy.sourceApi
             }
             val c = res.exceptionOrNull()?.cause ?: res.exceptionOrNull()
             log("${strategy.sourceApi} error, re-discovering: ${c?.javaClass?.simpleName}: ${c?.message}")
@@ -221,7 +252,7 @@ class FreeformProbeEngine {
             if (res.isSuccess) {
                 val strategy = FetchStrategy(m, args, "getAllRootTaskInfosOnDisplay(0)")
                 cachedFetchStrategy = strategy
-                return res.getOrNull()?.filterNotNull().orEmpty() to strategy.sourceApi
+                return res.getOrNull().orEmpty() to strategy.sourceApi
             } else {
                 val c = res.exceptionOrNull()?.cause ?: res.exceptionOrNull()
                 log("getAllRootTaskInfosOnDisplay(0) error: ${c?.javaClass?.simpleName}: ${c?.message}")
@@ -237,7 +268,7 @@ class FreeformProbeEngine {
             if (res.isSuccess) {
                 val strategy = FetchStrategy(m, args, "getAllRootTaskInfos()")
                 cachedFetchStrategy = strategy
-                return res.getOrNull()?.filterNotNull().orEmpty() to strategy.sourceApi
+                return res.getOrNull().orEmpty() to strategy.sourceApi
             } else {
                 val c = res.exceptionOrNull()?.cause ?: res.exceptionOrNull()
                 log("getAllRootTaskInfos() error: ${c?.javaClass?.simpleName}: ${c?.message}")
@@ -255,7 +286,7 @@ class FreeformProbeEngine {
                 val sig = m.parameterTypes.joinToString(",") { it.simpleName }
                 val strategy = FetchStrategy(m, args, "getTasks($sig)")
                 cachedFetchStrategy = strategy
-                return res.getOrNull()?.filterNotNull().orEmpty() to strategy.sourceApi
+                return res.getOrNull().orEmpty() to strategy.sourceApi
             } else {
                 val c = res.exceptionOrNull()?.cause ?: res.exceptionOrNull()
                 log("getTasks(${m.parameterCount}) error: ${c?.javaClass?.simpleName}: ${c?.message}")
@@ -300,10 +331,9 @@ class FreeformProbeEngine {
         log: (String) -> Unit
     ): RawTaskSnapshot? {
         return runCatching {
-            val taskId = (fields.taskIdField?.get(taskInfo) as? Int) ?: -1
-            val focused = (fields.focusedField?.get(taskInfo) as? Boolean) ?: false
-            val numActivities = (fields.numActivitiesField?.get(taskInfo) as? Int) ?: 0
-            val childTaskIds = fields.childTaskIdsField?.get(taskInfo) as? IntArray ?: IntArray(0)
+            val taskId = fields.readTaskId(taskInfo)
+            val focused = fields.readFocused(taskInfo)
+            val numActivities = fields.readNumActivities(taskInfo)
 
             val topActivity = (fields.topActivityField?.get(taskInfo) as? ComponentName)
                 ?: (fields.realActivityField?.get(taskInfo) as? ComponentName)
@@ -319,7 +349,7 @@ class FreeformProbeEngine {
 
             RawTaskSnapshot(
                 taskId = taskId,
-                childTaskIds = childTaskIds,
+                childTaskIds = EMPTY_INT_ARRAY,
                 packageName = packageName,
                 activityName = activityName,
                 windowingMode = windowingMode,
@@ -446,7 +476,7 @@ class FreeformProbeEngine {
         val (rawList, sourceApi) = fetchTaskObjects(atm, log)
         sb.appendLine("sourceApi=$sourceApi, rawCount=${rawList.size}")
         rawList.forEachIndexed { idx, obj ->
-            val snap = extractSnapshotFull(obj, idx, log)
+            val snap = obj?.let { extractSnapshotFull(it, idx, log) }
             if (snap != null) {
                 sb.appendLine(
                     "[$idx] taskId=${snap.taskId} mode=${snap.windowingMode} vis=${snap.visible} " +
@@ -465,4 +495,8 @@ class FreeformProbeEngine {
     }
 
     private fun Rect.toPixelRect(): PixelRect = PixelRect(left, top, right, bottom)
+
+    companion object {
+        private val EMPTY_INT_ARRAY = IntArray(0)
+    }
 }

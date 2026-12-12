@@ -12,6 +12,7 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
 @Keep
@@ -26,7 +27,7 @@ class FreeformUserService : IFreeformService.Stub() {
     }
 
     private val taskStackBridge = TaskStackListenerBridge { txCode ->
-        scheduleDebouncedRefresh("TaskStackListener(tx=$txCode)", delayMs = 45L)
+        scheduleTaskStackRefresh(txCode)
     }
 
     @Volatile
@@ -50,7 +51,17 @@ class FreeformUserService : IFreeformService.Stub() {
     @Volatile
     private var logStreamingEnabled: Boolean = false
 
+    private var cachedAtm: Any? = null
+    private var lastIsEdgeDocked: Boolean = false
+    private var lastActivityTimeNs: Long = System.nanoTime()
+    private var edgeDockWakeUntilNs: Long = 0L
+    private var scheduledPollIntervalMs: Long = -1L
+
+    private val taskStackRefreshPending = AtomicBoolean(false)
+
+    @Volatile
     private var debouncedFuture: ScheduledFuture<*>? = null
+    private var delayedRefreshFuture: ScheduledFuture<*>? = null
     private var pollFuture: ScheduledFuture<*>? = null
     private var imeFastTickCount: Int = 0
 
@@ -71,11 +82,13 @@ class FreeformUserService : IFreeformService.Stub() {
 
         executor.execute {
             val atm = probeEngine.ensureInitialized(::log)
+            cachedAtm = atm
             if (atm != null) {
                 listenerRegistered = taskStackBridge.register(atm, ::log)
             }
-            refreshStateInternal(forceBroadcast = true, reason = "init")
-            scheduleNextPoll()
+            lastActivityTimeNs = System.nanoTime()
+            refreshStateInternal(forceBroadcast = true, reason = "init", rescheduleIfNeeded = false)
+            scheduleNextPollLocked()
         }
     }
 
@@ -83,8 +96,11 @@ class FreeformUserService : IFreeformService.Stub() {
         if (destroyed) return
         destroyed = true
         log("UserService destroy() called")
+        taskStackRefreshPending.set(false)
+        edgeDockWakeUntilNs = 0L
         runCatching { pollFuture?.cancel(false) }
         runCatching { debouncedFuture?.cancel(false) }
+        runCatching { delayedRefreshFuture?.cancel(false) }
         taskStackBridge.unregister(::log)
         imeProbe.shutdown()
         callbacks.kill()
@@ -120,7 +136,7 @@ class FreeformUserService : IFreeformService.Stub() {
         val ok = probeEngine.closeTask(taskId, ::log)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         log("closeTask($taskId) result=$ok in ${"%.1f".format(elapsedMs)}ms")
-        scheduleDebouncedRefresh("postCloseTask", delayMs = 60L)
+        scheduleDelayedRefresh("postCloseTask", delayMs = 60L)
         return ok
     }
 
@@ -142,17 +158,40 @@ class FreeformUserService : IFreeformService.Stub() {
                 pollFuture = null
                 debouncedFuture?.cancel(false)
                 debouncedFuture = null
-                log("Polling paused (screen off)")
+                delayedRefreshFuture?.cancel(false)
+                delayedRefreshFuture = null
+                taskStackRefreshPending.set(false)
+                scheduledPollIntervalMs = -1L
+                edgeDockWakeUntilNs = 0L
+                taskStackBridge.unregister(::log)
+                listenerRegistered = false
+                log("Polling paused & listener unregistered (screen off)")
             } else {
-                log("Polling resumed (screen on)")
-                refreshStateInternal(forceBroadcast = false, reason = "resume")
-                scheduleNextPoll()
+                val atm = cachedAtm ?: probeEngine.ensureInitialized(::log).also { cachedAtm = it }
+                if (atm != null) {
+                    listenerRegistered = taskStackBridge.register(atm, ::log)
+                }
+                lastActivityTimeNs = System.nanoTime()
+                log("Polling resumed & listener registered=$listenerRegistered (screen on)")
+                refreshStateInternal(
+                    forceBroadcast = true,
+                    reason = "resume",
+                    rescheduleIfNeeded = false
+                )
+                scheduleNextPollLocked()
             }
         }
     }
 
     override fun setLogStreamingEnabled(enabled: Boolean) {
         logStreamingEnabled = enabled
+        if (enabled && !destroyed) {
+            executor.execute {
+                if (!destroyed && logStreamingEnabled) {
+                    broadcastState(lastSnapshot)
+                }
+            }
+        }
     }
 
     override fun getRecentLogs(): List<String> {
@@ -174,13 +213,42 @@ class FreeformUserService : IFreeformService.Stub() {
         }.getOrElse { "dumpDiagnostics timeout/error: ${it.message}" }
     }
 
-    private fun scheduleDebouncedRefresh(reason: String, delayMs: Long) {
+    private fun scheduleTaskStackRefresh(txCode: Int) {
+        if (destroyed || pollingPaused) return
+        if (!taskStackRefreshPending.compareAndSet(false, true)) {
+            return
+        }
+        val delayMs = if (lastSnapshot.hasFreeform) {
+            TASK_STACK_DEBOUNCE_ACTIVE_MS
+        } else {
+            TASK_STACK_DEBOUNCE_IDLE_MS
+        }
+        runCatching {
+            debouncedFuture = executor.schedule({
+                taskStackRefreshPending.set(false)
+                if (!destroyed && !pollingPaused) {
+                    lastActivityTimeNs = System.nanoTime()
+                    refreshStateInternal(
+                        forceBroadcast = false,
+                        reason = "TaskStackListener(tx=$txCode)"
+                    )
+                }
+            }, delayMs, TimeUnit.MILLISECONDS)
+        }.onFailure {
+            taskStackRefreshPending.set(false)
+        }
+    }
+
+    private fun scheduleDelayedRefresh(reason: String, delayMs: Long) {
         if (destroyed || pollingPaused) return
         executor.execute {
             if (destroyed || pollingPaused) return@execute
-            debouncedFuture?.cancel(false)
-            debouncedFuture = executor.schedule({
-                refreshStateInternal(forceBroadcast = false, reason = reason)
+            delayedRefreshFuture?.cancel(false)
+            delayedRefreshFuture = executor.schedule({
+                if (!destroyed && !pollingPaused) {
+                    lastActivityTimeNs = System.nanoTime()
+                    refreshStateInternal(forceBroadcast = false, reason = reason)
+                }
             }, delayMs, TimeUnit.MILLISECONDS)
         }
     }
@@ -193,36 +261,61 @@ class FreeformUserService : IFreeformService.Stub() {
         }
     }
 
+    private fun computeCurrentPollIntervalMsLocked(): Long {
+        val nowNs = System.nanoTime()
+        val unchangedMs = (nowNs - lastActivityTimeNs) / 1_000_000L
+        val edgeDockWakeActive = lastIsEdgeDocked && nowNs < edgeDockWakeUntilNs
+        return computeNextPollIntervalMs(
+            hasFreeform = lastSnapshot.hasFreeform,
+            listenerRegistered = listenerRegistered,
+            imeVisible = lastSnapshot.imeVisible,
+            isEdgeDocked = lastIsEdgeDocked,
+            unchangedDurationMs = unchangedMs,
+            edgeDockWakeActive = edgeDockWakeActive,
+            activeFastMs = activePollIntervalMs,
+            idleMs = idlePollIntervalMs
+        )
+    }
+
     private fun scheduleNextPollLocked() {
         pollFuture?.cancel(false)
         pollFuture = null
-        if (destroyed || pollingPaused) return
-        if (!lastSnapshot.hasFreeform) {
+        if (destroyed || pollingPaused) {
+            scheduledPollIntervalMs = -1L
+            return
+        }
+        val delayMs = computeCurrentPollIntervalMsLocked()
+        if (delayMs <= 0L) {
             imeFastTickCount = 0
-            if (listenerRegistered) return
-            pollFuture = executor.schedule({
-                refreshStateInternal(forceBroadcast = false, reason = "poll")
-                scheduleNextPollLocked()
-            }, idlePollIntervalMs, TimeUnit.MILLISECONDS)
+            scheduledPollIntervalMs = 0L
             return
         }
 
-        if (lastSnapshot.imeVisible) {
+        scheduledPollIntervalMs = delayMs
+        if (lastSnapshot.hasFreeform && lastSnapshot.imeVisible) {
             pollFuture = executor.schedule({
                 imeFastTickCount++
                 if (imeFastTickCount % IME_FULL_REFRESH_MODULO == 0) {
-                    refreshStateInternal(forceBroadcast = false, reason = "poll_ime_full")
+                    refreshStateInternal(
+                        forceBroadcast = false,
+                        reason = "poll_ime_full",
+                        rescheduleIfNeeded = false
+                    )
                 } else {
                     refreshImeOnlyLocked()
                 }
                 scheduleNextPollLocked()
-            }, IME_ACTIVE_POLL_MS, TimeUnit.MILLISECONDS)
+            }, delayMs, TimeUnit.MILLISECONDS)
         } else {
             imeFastTickCount = 0
             pollFuture = executor.schedule({
-                refreshStateInternal(forceBroadcast = false, reason = "poll")
+                refreshStateInternal(
+                    forceBroadcast = false,
+                    reason = "poll",
+                    rescheduleIfNeeded = false
+                )
                 scheduleNextPollLocked()
-            }, activePollIntervalMs, TimeUnit.MILLISECONDS)
+            }, delayMs, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -230,6 +323,16 @@ class FreeformUserService : IFreeformService.Stub() {
         val current = lastSnapshot
         if (!current.hasFreeform) return
         val ime = imeProbe.probeIme(::log)
+        if (current.imeVisible && !ime.visible) {
+            refreshStateInternal(
+                forceBroadcast = false,
+                reason = "ime_dismissed",
+                preProbedIme = ime,
+                rescheduleIfNeeded = false
+            )
+            scheduleDelayedRefresh("postImeDismissBounds", delayMs = 220L)
+            return
+        }
         val updated = current.copy(
             imeVisible = ime.visible,
             imeHeight = ime.height,
@@ -237,25 +340,44 @@ class FreeformUserService : IFreeformService.Stub() {
             imeSource = ime.source,
             timestampMs = System.currentTimeMillis()
         )
-        if (!updated.sameVisualStateAs(current)) {
+        val geometryChanged = !updated.sameOverlayGeometryAs(current)
+        val visualChanged = geometryChanged || !updated.sameVisualStateAs(current)
+        if (geometryChanged) {
+            lastActivityTimeNs = System.nanoTime()
+        }
+        val shouldBroadcast = if (logStreamingEnabled) visualChanged else geometryChanged
+        if (visualChanged) {
             lastSnapshot = updated
+        }
+        if (shouldBroadcast) {
             log("IME fast-update: visible=${ime.visible} h=${ime.height} (${ime.source})")
             broadcastState(updated)
         }
     }
 
-    private fun refreshStateInternal(forceBroadcast: Boolean, reason: String): FreeformWindowInfo {
+    private fun refreshStateInternal(
+        forceBroadcast: Boolean,
+        reason: String,
+        preProbedIme: ImeProbeResult? = null,
+        rescheduleIfNeeded: Boolean = true
+    ): FreeformWindowInfo {
         val (snap, sourceApi) = probeEngine.queryActiveFreeform(::log)
         val isEdgeDocked = snap != null && MaskGeometryCalculator.isEdgeDocked(
             snap.effectiveBounds,
             snap.screenWidth
         )
         val ime = if (snap != null && !isEdgeDocked) {
-            imeProbe.probeIme(::log)
+            preProbedIme ?: imeProbe.probeIme(::log)
         } else {
             ImeProbeResult()
         }
 
+        val previous = lastSnapshot
+        val snapshotTimestampMs = nextSnapshotTimestampMs(
+            nowMs = System.currentTimeMillis(),
+            previousTimestampMs = previous.timestampMs,
+            forceBroadcast = forceBroadcast
+        )
         val info = if (snap != null) {
             val eff = snap.effectiveBounds
             FreeformWindowInfo(
@@ -275,28 +397,60 @@ class FreeformUserService : IFreeformService.Stub() {
                 imeBounds = ime.bounds,
                 imeSource = ime.source,
                 sourceApi = sourceApi,
-                timestampMs = System.currentTimeMillis()
+                timestampMs = snapshotTimestampMs
             )
         } else {
             FreeformWindowInfo(
                 hasFreeform = false,
                 sourceApi = sourceApi,
-                timestampMs = System.currentTimeMillis()
+                timestampMs = snapshotTimestampMs
             )
         }
 
-        val wasActive = lastSnapshot.hasFreeform
-        val wasImeVisible = lastSnapshot.imeVisible
-        val changed = !info.sameVisualStateAs(lastSnapshot)
+        val wasActive = previous.hasFreeform
+        val wasEdgeDocked = lastIsEdgeDocked
+        val geometryChanged = !info.sameOverlayGeometryAs(previous)
+        val visualChanged = geometryChanged || !info.sameVisualStateAs(previous)
+        val shouldBroadcast = forceBroadcast || if (logStreamingEnabled) visualChanged else geometryChanged
+
         lastSnapshot = info
+        lastIsEdgeDocked = isEdgeDocked
+
+        val nowNs = System.nanoTime()
+        if (!info.hasFreeform || !isEdgeDocked) {
+            edgeDockWakeUntilNs = 0L
+        } else if (shouldTriggerEdgeDockWake(
+                wasEdgeDocked = wasEdgeDocked,
+                isEdgeDocked = isEdgeDocked,
+                previousFocused = previous.focused,
+                currentFocused = info.focused,
+                geometryChanged = geometryChanged,
+                reason = reason
+            )
+        ) {
+            edgeDockWakeUntilNs = nowNs + EDGE_DOCK_WAKE_WINDOW_MS * 1_000_000L
+        }
+
+        if (geometryChanged ||
+            reason.startsWith("TaskStackListener") ||
+            reason == "resume" ||
+            reason == "ime_dismissed" ||
+            reason == "postImeDismissBounds"
+        ) {
+            lastActivityTimeNs = nowNs
+        }
+
         if (wasActive && !info.hasFreeform) {
             imeProbe.resetCache()
         }
-        if (info.hasFreeform != wasActive || (info.hasFreeform && info.imeVisible != wasImeVisible)) {
-            scheduleNextPollLocked()
+        if (rescheduleIfNeeded) {
+            val desiredInterval = computeCurrentPollIntervalMsLocked()
+            if (desiredInterval != scheduledPollIntervalMs || (desiredInterval > 0L && pollFuture == null)) {
+                scheduleNextPollLocked()
+            }
         }
-        if (changed || forceBroadcast) {
-            if (changed) {
+        if (shouldBroadcast) {
+            if (visualChanged) {
                 log(
                     if (info.hasFreeform) {
                         "Detected Freeform ($reason): taskId=${info.taskId} pkg=${info.packageName} " +
@@ -347,9 +501,69 @@ class FreeformUserService : IFreeformService.Stub() {
     }
 
     companion object {
-        private const val DEFAULT_ACTIVE_POLL_MS = 350L
-        private const val DEFAULT_IDLE_POLL_MS = 1500L
-        private const val IME_ACTIVE_POLL_MS = 80L
-        private const val IME_FULL_REFRESH_MODULO = 4
+        internal const val DEFAULT_ACTIVE_POLL_MS = 300L
+        internal const val ACTIVE_STABLE_POLL_MS = 800L
+        internal const val EDGE_DOCKED_POLL_MS = 1300L
+        internal const val EDGE_DOCK_WAKE_POLL_MS = 65L
+        internal const val EDGE_DOCK_WAKE_WINDOW_MS = 1200L
+        internal const val STABLE_BACKOFF_AFTER_MS = 3000L
+        internal const val DEFAULT_IDLE_POLL_MS = 1500L
+        internal const val IME_ACTIVE_POLL_MS = 85L
+        private const val IME_FULL_REFRESH_MODULO = 5
+        private const val TASK_STACK_DEBOUNCE_ACTIVE_MS = 45L
+        private const val TASK_STACK_DEBOUNCE_IDLE_MS = 80L
+
+        internal fun computeNextPollIntervalMs(
+            hasFreeform: Boolean,
+            listenerRegistered: Boolean,
+            imeVisible: Boolean,
+            isEdgeDocked: Boolean,
+            unchangedDurationMs: Long,
+            edgeDockWakeActive: Boolean = false,
+            activeFastMs: Long = DEFAULT_ACTIVE_POLL_MS,
+            activeStableMs: Long = ACTIVE_STABLE_POLL_MS,
+            edgeDockedMs: Long = EDGE_DOCKED_POLL_MS,
+            edgeDockWakeMs: Long = EDGE_DOCK_WAKE_POLL_MS,
+            idleMs: Long = DEFAULT_IDLE_POLL_MS,
+            imeActiveMs: Long = IME_ACTIVE_POLL_MS,
+            stableThresholdMs: Long = STABLE_BACKOFF_AFTER_MS
+        ): Long {
+            if (!hasFreeform) {
+                return if (listenerRegistered) 0L else idleMs
+            }
+            if (imeVisible) {
+                return imeActiveMs
+            }
+            if (isEdgeDocked) {
+                return if (edgeDockWakeActive) edgeDockWakeMs else edgeDockedMs
+            }
+            return if (unchangedDurationMs >= stableThresholdMs) activeStableMs else activeFastMs
+        }
+
+        internal fun shouldTriggerEdgeDockWake(
+            wasEdgeDocked: Boolean,
+            isEdgeDocked: Boolean,
+            previousFocused: Boolean,
+            currentFocused: Boolean,
+            geometryChanged: Boolean,
+            reason: String
+        ): Boolean {
+            if (!wasEdgeDocked || !isEdgeDocked) return false
+            if (!previousFocused && currentFocused) return true
+            if (geometryChanged) return true
+            return currentFocused && reason.startsWith("TaskStackListener")
+        }
+
+        internal fun nextSnapshotTimestampMs(
+            nowMs: Long,
+            previousTimestampMs: Long,
+            forceBroadcast: Boolean
+        ): Long {
+            return if (forceBroadcast && nowMs <= previousTimestampMs) {
+                previousTimestampMs + 1L
+            } else {
+                nowMs
+            }
+        }
     }
 }

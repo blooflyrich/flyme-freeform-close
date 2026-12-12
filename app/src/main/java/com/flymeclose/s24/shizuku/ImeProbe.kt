@@ -20,7 +20,8 @@ data class ImeProbeResult(
 class ImeProbe {
     private enum class DumpFilterMode {
         INPUT_METHOD_LINES,
-        IME_WINDOW_BLOCK
+        IME_WINDOW_BLOCK,
+        DISPLAY_IME_LINES
     }
 
     private var immBinder: IBinder? = null
@@ -84,7 +85,7 @@ class ImeProbe {
     fun probeIme(log: (String) -> Unit): ImeProbeResult {
         ensureInitialized(log)
 
-        // Path 1: Direct IInputMethodManager reflection (fast, zero dump overhead)
+        // Path 1: Direct IInputMethodManager reflection (fast, zero dump overhead when hidden)
         val proxy = immProxy
         val method = visibleHeightMethod
         if (proxy != null && method != null && !visibleHeightBlocked) {
@@ -98,48 +99,92 @@ class ImeProbe {
             }
             if (heightResult.isSuccess) {
                 val h = heightResult.getOrDefault(0)
-                if (h > 0) {
-                    if (h == lastImmHeight && !cachedImmBounds.isEmpty) {
-                        return ImeProbeResult(
-                            visible = true,
-                            height = cachedImmBounds.height().takeIf { it > 0 } ?: h,
-                            bounds = Rect(cachedImmBounds),
-                            source = "IMM.cached($h)"
-                        )
-                    }
-                    val winDump = windowBinder?.let {
-                        dumpBinderFiltered(it, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
-                    }
-                    val parsedWin = if (!winDump.isNullOrEmpty()) {
-                        ImeDumpParser.parseWindowDumpForImeBounds(winDump)
-                    } else {
-                        null
-                    }
-                    val rect = if (parsedWin != null && parsedWin.visible && parsedWin.height > 0) {
-                        Rect(parsedWin.left, parsedWin.top, parsedWin.right, parsedWin.bottom)
-                    } else {
-                        Rect(0, 0, 0, h)
-                    }
-                    lastImmHeight = h
-                    if (parsedWin != null && parsedWin.visible && parsedWin.height > 0) {
-                        cachedImmBounds.set(rect)
-                    } else {
-                        cachedImmBounds.setEmpty()
-                    }
+                if (h <= 0) {
+                    resetCache()
                     return ImeProbeResult(
-                        visible = true,
-                        height = if (parsedWin != null && parsedWin.height > 0) parsedWin.height else h,
-                        bounds = rect,
-                        source = "IMM.getVisibleHeight($h)"
+                        visible = false,
+                        height = 0,
+                        bounds = Rect(),
+                        source = "IMM.getVisibleHeight(0)"
                     )
                 }
-                lastImmHeight = 0
-                cachedImmBounds.setEmpty()
+
+                // Always check display insets first while IME is active: IMM height lags ~400ms
+                // behind requestedVisibleTypes/InsetsSource during hide animations.
+                val displayIme = probeDisplayIme(log)
+                if (displayIme?.hasImeSource == true) {
+                    if (!displayIme.imeSourceVisible && displayIme.imeRequestedVisible != true) {
+                        resetCache()
+                        return ImeProbeResult(
+                            visible = false,
+                            height = 0,
+                            bounds = Rect(),
+                            source = "WindowDisplay.imeHidden"
+                        )
+                    }
+                    if (displayIme.imeSourceVisible && displayIme.height > 0 && displayIme.right > displayIme.left) {
+                        val rect = Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
+                        lastImmHeight = h
+                        cachedImmBounds.set(rect)
+                        return ImeProbeResult(
+                            visible = true,
+                            height = displayIme.height,
+                            bounds = rect,
+                            source = "WindowDisplay.imeInsets"
+                        )
+                    }
+                }
+
+                if (h == lastImmHeight && !cachedImmBounds.isEmpty) {
+                    return ImeProbeResult(
+                        visible = true,
+                        height = cachedImmBounds.height().takeIf { it > 0 } ?: h,
+                        bounds = Rect(cachedImmBounds),
+                        source = "IMM.cached($h)"
+                    )
+                }
+
+                val winDump = windowBinder?.let {
+                    dumpBinderFiltered(it, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
+                }
+                val parsedWin = if (!winDump.isNullOrEmpty()) {
+                    ImeDumpParser.parseWindowDumpForImeBounds(winDump)
+                } else {
+                    null
+                }
+                if (!winDump.isNullOrEmpty() && parsedWin != null && !parsedWin.visible) {
+                    resetCache()
+                    return ImeProbeResult(
+                        visible = false,
+                        height = 0,
+                        bounds = Rect(),
+                        source = "Window.imeHidden"
+                    )
+                }
+
+                val suspiciousFullscreenContainer = parsedWin != null &&
+                    parsedWin.height > (h * 1.4f).toInt() &&
+                    parsedWin.top < 300
+                val rect = if (parsedWin != null &&
+                    parsedWin.visible &&
+                    parsedWin.height > 0 &&
+                    !suspiciousFullscreenContainer
+                ) {
+                    Rect(parsedWin.left, parsedWin.top, parsedWin.right, parsedWin.bottom)
+                } else {
+                    Rect()
+                }
+                lastImmHeight = h
+                if (!rect.isEmpty) {
+                    cachedImmBounds.set(rect)
+                } else {
+                    cachedImmBounds.setEmpty()
+                }
                 return ImeProbeResult(
-                    visible = false,
-                    height = 0,
-                    bounds = Rect(),
-                    source = "IMM.getVisibleHeight(0)"
+                    visible = true,
+                    height = if (!rect.isEmpty) parsedWin!!.height else h,
+                    bounds = rect,
+                    source = "IMM.getVisibleHeight($h)"
                 )
             } else {
                 val cause = heightResult.exceptionOrNull()?.cause ?: heightResult.exceptionOrNull()
@@ -148,7 +193,46 @@ class ImeProbe {
             }
         }
 
-        // Path 2: Deadlock-safe streaming IBinder.dump() fallback
+        // Path 2: Prefer lightweight `window displays` (~31KB) to detect IME bounds and instant hide
+        val displayIme = probeDisplayIme(log)
+        if (displayIme?.hasImeSource == true) {
+            if (displayIme.imeSourceVisible) {
+                if (displayIme.height > 0 && displayIme.right > displayIme.left) {
+                    val rect = Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
+                    lastDumpImeShown = true
+                    cachedDumpImeBounds.set(rect)
+                    return ImeProbeResult(
+                        visible = true,
+                        height = displayIme.height,
+                        bounds = rect,
+                        source = "WindowDisplay.imeInsets"
+                    )
+                }
+                return probeWindowImeBlockFallback(log, fallbackHeight = 0)
+            } else if (displayIme.imeRequestedVisible == true) {
+                val rect = if (displayIme.height > 0 && displayIme.right > displayIme.left) {
+                    Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
+                } else {
+                    Rect()
+                }
+                return ImeProbeResult(
+                    visible = true,
+                    height = displayIme.height,
+                    bounds = rect,
+                    source = "WindowDisplay.imeRequested"
+                )
+            } else {
+                resetCache()
+                return ImeProbeResult(
+                    visible = false,
+                    height = 0,
+                    bounds = Rect(),
+                    source = "WindowDisplay.imeHidden"
+                )
+            }
+        }
+
+        // Path 3: Deadlock-safe streaming `input_method` + `window` IBinder.dump() fallback
         val imm = immBinder ?: return ImeProbeResult(source = "imm_binder_null")
         val immDump = dumpBinderFiltered(imm, emptyArray(), DumpFilterMode.INPUT_METHOD_LINES, log)
             ?: return ImeProbeResult(source = "imm_dump_failed")
@@ -168,21 +252,37 @@ class ImeProbe {
             )
         }
 
+        return probeWindowImeBlockFallback(log, fallbackHeight = 0)
+    }
+
+    private fun probeDisplayIme(log: (String) -> Unit): ParsedDisplayImeState? {
+        val win = windowBinder ?: return null
+        val displayDump = dumpBinderFiltered(win, arrayOf("displays"), DumpFilterMode.DISPLAY_IME_LINES, log)
+            ?: return null
+        return ImeDumpParser.parseDisplayImeDump(displayDump)
+    }
+
+    private fun probeWindowImeBlockFallback(log: (String) -> Unit, fallbackHeight: Int): ImeProbeResult {
         val win = windowBinder
         if (win != null) {
             val winDump = dumpBinderFiltered(win, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
             if (!winDump.isNullOrEmpty()) {
                 val parsed = ImeDumpParser.parseWindowDumpForImeBounds(winDump)
+                if (!parsed.visible) {
+                    lastDumpImeShown = false
+                    cachedDumpImeBounds.setEmpty()
+                    return ImeProbeResult(visible = false, height = 0, bounds = Rect(), source = "IBinder.dump(window=false)")
+                }
                 val rect = Rect(parsed.left, parsed.top, parsed.right, parsed.bottom)
                 lastDumpImeShown = true
-                if (parsed.visible && parsed.height > 0) {
+                if (parsed.height > 0) {
                     cachedDumpImeBounds.set(rect)
                 } else {
                     cachedDumpImeBounds.setEmpty()
                 }
                 return ImeProbeResult(
                     visible = true,
-                    height = parsed.height,
+                    height = if (parsed.height > 0) parsed.height else fallbackHeight,
                     bounds = rect,
                     source = "IBinder.dump(window)"
                 )
@@ -190,7 +290,7 @@ class ImeProbe {
         }
         lastDumpImeShown = true
         cachedDumpImeBounds.setEmpty()
-        return ImeProbeResult(visible = true, height = 0, bounds = Rect(), source = "IBinder.dump(input_method=true)")
+        return ImeProbeResult(visible = true, height = fallbackHeight, bounds = Rect(), source = "IBinder.dump(input_method=true)")
     }
 
     private fun dumpBinderFiltered(
@@ -213,6 +313,7 @@ class ImeProbe {
                     when (mode) {
                         DumpFilterMode.INPUT_METHOD_LINES -> ImeDumpParser.extractInputMethodLines(lines)
                         DumpFilterMode.IME_WINDOW_BLOCK -> ImeDumpParser.extractImeWindowBlock(lines)
+                        DumpFilterMode.DISPLAY_IME_LINES -> ImeDumpParser.extractDisplayImeLines(lines)
                     }
                 }
             }

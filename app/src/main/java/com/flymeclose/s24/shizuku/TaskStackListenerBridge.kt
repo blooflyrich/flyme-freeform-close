@@ -12,8 +12,14 @@ import java.lang.reflect.Proxy
  * relying on compile-time hidden AIDL stubs whose transaction ordinals vary by OEM/API.
  */
 class TaskStackListenerBridge(private val onStackEvent: (Int) -> Unit) {
-    private var listenerProxy: Any? = null
+    private var cachedListenerClass: Class<*>? = null
+    private var cachedRegisterMethod: java.lang.reflect.Method? = null
+    private var cachedUnregisterMethod: java.lang.reflect.Method? = null
+    private var cachedProxy: Any? = null
+
     private var registeredAtm: Any? = null
+    @Volatile
+    private var isRegistered: Boolean = false
 
     private val rawBinder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -34,9 +40,13 @@ class TaskStackListenerBridge(private val onStackEvent: (Int) -> Unit) {
 
     @SuppressLint("PrivateApi")
     fun register(atm: Any, log: (String) -> Unit): Boolean {
+        if (isRegistered && registeredAtm === atm) {
+            return true
+        }
         return runCatching {
-            val listenerClass = Class.forName(DESCRIPTOR)
-            val proxy = Proxy.newProxyInstance(
+            val listenerClass = cachedListenerClass
+                ?: Class.forName(DESCRIPTOR).also { cachedListenerClass = it }
+            val proxy = cachedProxy ?: Proxy.newProxyInstance(
                 listenerClass.classLoader,
                 arrayOf(listenerClass)
             ) { _, method, _ ->
@@ -47,16 +57,20 @@ class TaskStackListenerBridge(private val onStackEvent: (Int) -> Unit) {
                     "equals" -> false
                     else -> null
                 }
-            }
-            val regMethod = atm.javaClass.methods.firstOrNull {
+            }.also { cachedProxy = it }
+
+            val regMethod = cachedRegisterMethod ?: atm.javaClass.methods.firstOrNull {
                 it.name == "registerTaskStackListener" && it.parameterCount == 1
-            } ?: throw NoSuchMethodException("registerTaskStackListener(ITaskStackListener)")
+            }?.also { cachedRegisterMethod = it }
+                ?: throw NoSuchMethodException("registerTaskStackListener(ITaskStackListener)")
+
             regMethod.invoke(atm, proxy)
-            listenerProxy = proxy
             registeredAtm = atm
+            isRegistered = true
             log("ITaskStackListener registered via ${regMethod.name}")
             true
         }.getOrElse {
+            isRegistered = false
             val cause = it.cause ?: it
             log("registerTaskStackListener failed: ${cause.javaClass.simpleName}: ${cause.message}")
             false
@@ -64,19 +78,24 @@ class TaskStackListenerBridge(private val onStackEvent: (Int) -> Unit) {
     }
 
     fun unregister(log: (String) -> Unit) {
-        val atm = registeredAtm ?: return
-        val proxy = listenerProxy ?: return
+        if (!isRegistered) {
+            registeredAtm = null
+            return
+        }
+        val atm = registeredAtm
+        val proxy = cachedProxy
+        isRegistered = false
+        registeredAtm = null
+        if (atm == null || proxy == null) return
         runCatching {
-            val unregMethod = atm.javaClass.methods.firstOrNull {
+            val unregMethod = cachedUnregisterMethod ?: atm.javaClass.methods.firstOrNull {
                 it.name == "unregisterTaskStackListener" && it.parameterCount == 1
-            }
+            }?.also { cachedUnregisterMethod = it }
             unregMethod?.invoke(atm, proxy)
             log("ITaskStackListener unregistered")
         }.onFailure {
             log("unregisterTaskStackListener failed: ${it.message}")
         }
-        registeredAtm = null
-        listenerProxy = null
     }
 
     companion object {

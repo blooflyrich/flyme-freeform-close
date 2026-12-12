@@ -9,9 +9,9 @@ interface IFreeformService {
     void unregisterCallback(IFreeformCallback callback);
     FreeformWindowInfo queryCurrentState();
     boolean closeTask(int taskId);
-    void setFallbackPollIntervalMs(long intervalMs);
-    void setPollingPaused(boolean paused);
-    void setLogStreamingEnabled(boolean enabled);
+    oneway void setFallbackPollIntervalMs(long intervalMs);
+    oneway void setPollingPaused(boolean paused);
+    oneway void setLogStreamingEnabled(boolean enabled);
     List<String> getRecentLogs();
     String dumpDiagnostics();
 }

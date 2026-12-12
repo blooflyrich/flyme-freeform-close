@@ -11,8 +11,12 @@ android {
         applicationId = "com.flymeclose.s24"
         minSdk = 33
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.0"
+        versionCode = 7
+        versionName = "1.2.2"
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     buildTypes {

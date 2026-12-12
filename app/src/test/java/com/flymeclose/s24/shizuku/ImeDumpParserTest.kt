@@ -92,4 +92,113 @@ class ImeDumpParserTest {
         assertTrue(parsed.visible)
         assertEquals(1120, parsed.height)
     }
+
+    @Test
+    fun appliesGivenVisibleInsetsToFullscreenImeContainerOnOneUiAndroid16() {
+        val winDump = """
+            Window #26 Window{28c524e u0 InputMethod}:
+              mDisplayId=0 mOwnerUid=10441 package=com.cyletix.cyime
+              mViewVisibility=0x0 mHaveFrame=true
+              mGivenContentInsets=[0,1900][0,0] mGivenVisibleInsets=[0,1900][0,0]
+              touchable region=SkRegion((0,2029,1440,3075))
+              mHasSurface=true isReadyForDisplay()=true
+              Frames: parent=[0,129][1440,3120] display=[0,129][1440,3120] frame=[0,129][1440,3120] last=[0,129][1440,3120]
+              isOnScreen=true
+              isVisible=true
+        """.trimIndent()
+
+        val parsed = ImeDumpParser.parseWindowDumpForImeBounds(winDump)
+        assertTrue(parsed.visible)
+        assertEquals(0, parsed.left)
+        assertEquals(2029, parsed.top)
+        assertEquals(1440, parsed.right)
+        assertEquals(3120, parsed.bottom)
+        assertEquals(1091, parsed.height)
+    }
+
+    @Test
+    fun treatsIsVisibleFalseAsHiddenEvenWhenViewVisibilityIsZeroDuringHideAnim() {
+        val dismissingDump = """
+            Window #26 Window{28c524e u0 InputMethod}:
+              mViewVisibility=0x0 mHaveFrame=true mHasSurface=true
+              mGivenContentInsets=[0,1900][0,0] mGivenVisibleInsets=[0,1900][0,0]
+              Frames: frame=[0,129][1440,3120]
+              isOnScreen=true
+              isVisible=false
+        """.trimIndent()
+
+        val parsed = ImeDumpParser.parseWindowDumpForImeBounds(dismissingDump)
+        assertFalse(parsed.visible)
+    }
+
+    @Test
+    fun parsesDisplayImeSourceAndRequestedVisibleTypesAcrossLifecycle() {
+        val openDisplay = """
+            mImeControlTarget=RemoteInsetsControlTarget{814c333 displayId=0 requestedVisibleTypes=511 animatingTypes=0}
+            InsetsSource id=3 type=ime frame=[0,2029][1440,3120] visibleFrame=[0,2029][1440,3120] visible=true flags= sideHint=BOTTOM
+            InsetsSource id=27 type=displayCutout frame=[0,0][1440,128] visible=true
+        """.trimIndent()
+        val openFiltered = ImeDumpParser.extractDisplayImeLines(openDisplay.lineSequence())
+        assertFalse(openFiltered.contains("displayCutout"))
+        val parsedOpen = ImeDumpParser.parseDisplayImeDump(openFiltered)
+        assertTrue(parsedOpen.hasImeSource)
+        assertTrue(parsedOpen.imeSourceVisible)
+        assertEquals(true, parsedOpen.imeRequestedVisible)
+        assertEquals(2029, parsedOpen.top)
+        assertEquals(1091, parsedOpen.height)
+
+        val dismissingDisplay = """
+            mImeControlTarget=RemoteInsetsControlTarget{814c333 displayId=0 requestedVisibleTypes=503 animatingTypes=8}
+            InsetsSource id=3 type=ime frame=[0,2029][1440,3120] visibleFrame=[0,2029][1440,3120] visible=false flags= sideHint=BOTTOM
+        """.trimIndent()
+        val parsedDismissing = ImeDumpParser.parseDisplayImeDump(dismissingDisplay)
+        assertTrue(parsedDismissing.hasImeSource)
+        assertFalse(parsedDismissing.imeSourceVisible)
+        assertEquals(false, parsedDismissing.imeRequestedVisible)
+
+        val idleDisplay = """
+            mImeControlTarget=Window{45199fa u0 com.sec.android.app.launcher}
+            InsetsSource id=3 type=ime frame=[0,0][0,0] visibleFrame=[0,2029][1440,3120] visible=false flags=INVALID
+        """.trimIndent()
+        val parsedIdle = ImeDumpParser.parseDisplayImeDump(idleDisplay)
+        assertTrue(parsedIdle.hasImeSource)
+        assertFalse(parsedIdle.imeSourceVisible)
+        assertEquals(null, parsedIdle.imeRequestedVisible)
+        assertEquals(0, parsedIdle.height)
+    }
+
+    @Test
+    fun extractDisplayImeLinesStopsMatchingAfterDisplayZeroPairWhileDrainingEntireStream() {
+        val rawLines = listOf(
+            "Display: mDisplayId=0",
+            "  InsetsSourceConsumer type=ime mRequestedVisible=true",
+            "  mImeControlTarget=RemoteInsetsControlTarget{814c333 displayId=0 requestedVisibleTypes=511 animatingTypes=0}",
+            "  InsetsSource id=3 type=ime frame=[0,2029][1440,3120] visibleFrame=[0,2029][1440,3120] visible=true flags= sideHint=BOTTOM",
+            "  mImeControlTarget=Window{deadbeef u0 ShouldBeIgnoredAfterEarlyStop}",
+            "  InsetsSource id=9 type=ime frame=[0,2500][1440,3120] visible=false",
+            "Display: mDisplayId=2",
+            "  mImeControlTarget=Window{2222 u0 SecondaryDisplay}",
+            "  InsetsSource id=3 type=ime frame=[0,1000][1920,1080] visible=false"
+        )
+        var consumedCount = 0
+        val trackedSequence = rawLines.asSequence().map { line ->
+            consumedCount++
+            line
+        }
+
+        val extracted = ImeDumpParser.extractDisplayImeLines(trackedSequence)
+        // Must drain 100% of stream to prevent Broken Pipe on binder.dump()
+        assertEquals(rawLines.size, consumedCount)
+        // Must exclude non-InsetsSource line and anything after Display #0's pair
+        assertFalse(extracted.contains("InsetsSourceConsumer"))
+        assertFalse(extracted.contains("ShouldBeIgnoredAfterEarlyStop"))
+        assertFalse(extracted.contains("SecondaryDisplay"))
+
+        val parsed = ImeDumpParser.parseDisplayImeDump(extracted)
+        assertTrue(parsed.hasImeSource)
+        assertTrue(parsed.imeSourceVisible)
+        assertEquals(true, parsed.imeRequestedVisible)
+        assertEquals(2029, parsed.top)
+        assertEquals(1091, parsed.height)
+    }
 }
