@@ -1,0 +1,80 @@
+name: Build and Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag name to build and release (e.g. v1.2.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK licenses accepted
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+
+      - name: Run unit tests and assemble Release APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_NAME="flyme-freeform-close-${TAG_NAME}.apk"
+          mkdir -p dist
+          cp "$APK_SRC" "dist/${APK_NAME}"
+          SHA256=$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')
+
+          TAG_BODY=$(git for-each-ref --format='%(contents:body)' "refs/tags/${TAG_NAME}" | sed '/./,$!d')
+          if [ -n "$TAG_BODY" ]; then
+            {
+              printf '%s\n\n' "$TAG_BODY"
+              printf '### 构建校验\n- `%s` SHA-256: `%s`\n' "$APK_NAME" "$SHA256"
+            } > dist/release-notes.md
+            NOTES_ARGS=(--notes-file dist/release-notes.md)
+          else
+            NOTES_ARGS=(--generate-notes)
+          fi
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            if [ -f dist/release-notes.md ]; then
+              gh release edit "$TAG_NAME" --title "$TAG_NAME" --notes-file dist/release-notes.md --latest
+            else
+              gh release edit "$TAG_NAME" --title "$TAG_NAME" --latest
+            fi
+            gh release upload "$TAG_NAME" "dist/${APK_NAME}" --clobber
+          else
+            gh release create "$TAG_NAME" "dist/${APK_NAME}" --title "$TAG_NAME" "${NOTES_ARGS[@]}" --latest
+          fi

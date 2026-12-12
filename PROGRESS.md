@@ -87,7 +87,7 @@
 
 - [x] 整理 Git Commit（提交 `v1.2.1` + `v1.2.2`）并打 Tag `v1.2.2`
 - [ ] 日常真实场景使用回归（重点观察贴边拉回手感、CyIME 连续打字与后台续航）
-- [ ] （可选）整理 GitHub Release 与发布说明
+- [x] 配置 GitHub Actions 自动发版工作流（`.github/workflows/release.yml`）并触发 `v1.2.2` Release
 
 ---
 
