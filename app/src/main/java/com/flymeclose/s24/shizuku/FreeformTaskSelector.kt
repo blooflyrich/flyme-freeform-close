@@ -37,11 +37,19 @@ data class RawTaskSnapshot(
         }
 }
 
+data class FreeformSelectionResult(
+    val topFreeform: RawTaskSnapshot? = null,
+    val visibleFreeforms: List<RawTaskSnapshot> = emptyList(),
+    val inScreenFreeforms: List<RawTaskSnapshot> = emptyList()
+) {
+    val inScreenCount: Int get() = inScreenFreeforms.size
+}
+
 object FreeformTaskSelector {
     const val WINDOWING_MODE_FREEFORM = 5
 
-    fun selectTopFreeform(candidates: List<RawTaskSnapshot>): RawTaskSnapshot? {
-        return candidates
+    fun selectFreeforms(candidates: List<RawTaskSnapshot>): FreeformSelectionResult {
+        val sorted = candidates
             .asSequence()
             .filter { it.windowingMode == WINDOWING_MODE_FREEFORM }
             .filter { it.displayId == 0 }
@@ -56,6 +64,20 @@ object FreeformTaskSelector {
                     .thenByDescending { it.focused }
                     .thenBy { it.zOrderIndex }
             )
-            .firstOrNull()
+            .distinctBy { it.taskId }
+            .toList()
+
+        val inScreen = sorted.filter {
+            !MaskGeometryCalculator.isEdgeDocked(it.effectiveBounds, it.screenWidth)
+        }
+        return FreeformSelectionResult(
+            topFreeform = sorted.firstOrNull(),
+            visibleFreeforms = sorted,
+            inScreenFreeforms = inScreen
+        )
+    }
+
+    fun selectTopFreeform(candidates: List<RawTaskSnapshot>): RawTaskSnapshot? {
+        return selectFreeforms(candidates).topFreeform
     }
 }

@@ -1,6 +1,7 @@
 package com.flymeclose.s24.service
 
 import com.flymeclose.s24.aidl.FreeformWindowInfo
+import com.flymeclose.s24.overlay.MaskPauseReason
 import com.flymeclose.s24.shizuku.ServiceConnectionState
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,16 +16,22 @@ class FreeformGuardStatusTest {
     }
 
     @Test
-    fun resolvesNotificationSummaryAcrossScreenConnectionAndFreeformStates() {
+    fun resolvesNotificationSummaryAcrossScreenConnectionAndPauseStates() {
         val idleInfo = FreeformWindowInfo(hasFreeform = false)
-        val activeInfo = FreeformWindowInfo(hasFreeform = true, taskId = 15, packageName = "com.tencent.mm")
+        val activeInfo = FreeformWindowInfo(
+            hasFreeform = true,
+            taskId = 15,
+            packageName = "com.tencent.mm",
+            inScreenFreeformCount = 1
+        )
+        val multiInfo = activeInfo.copy(inScreenFreeformCount = 2)
         val imeInfo = activeInfo.copy(imeVisible = true)
 
         assertTrue(
             FreeformGuardService.resolveGuardSummary(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
-                isEdgeDockedPaused = false,
+                pauseReason = MaskPauseReason.NONE,
                 screenPaused = true
             ).contains("息屏/锁屏已暂停")
         )
@@ -33,7 +40,7 @@ class FreeformGuardStatusTest {
             FreeformGuardService.resolveGuardSummary(
                 connectionState = ServiceConnectionState.SHIZUKU_NOT_RUNNING,
                 info = idleInfo,
-                isEdgeDockedPaused = false,
+                pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
             ).contains("Shizuku 未运行")
         )
@@ -42,7 +49,7 @@ class FreeformGuardStatusTest {
             FreeformGuardService.resolveGuardSummary(
                 connectionState = ServiceConnectionState.DISCONNECTED,
                 info = idleInfo,
-                isEdgeDockedPaused = false,
+                pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
             ).contains("等待重连")
         )
@@ -50,8 +57,26 @@ class FreeformGuardStatusTest {
         assertTrue(
             FreeformGuardService.resolveGuardSummary(
                 connectionState = ServiceConnectionState.CONNECTED,
+                info = multiInfo,
+                pauseReason = MaskPauseReason.MULTI_FREEFORM,
+                screenPaused = false
+            ).contains("多小窗共存 (2 个)")
+        )
+
+        assertTrue(
+            FreeformGuardService.resolveGuardSummary(
+                connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
-                isEdgeDockedPaused = true,
+                pauseReason = MaskPauseReason.WHITELISTED,
+                screenPaused = false
+            ).contains("白名单跳过 (com.tencent.mm)")
+        )
+
+        assertTrue(
+            FreeformGuardService.resolveGuardSummary(
+                connectionState = ServiceConnectionState.CONNECTED,
+                info = activeInfo,
+                pauseReason = MaskPauseReason.EDGE_DOCKED,
                 screenPaused = false
             ).contains("贴边暂停")
         )
@@ -60,7 +85,7 @@ class FreeformGuardStatusTest {
             FreeformGuardService.resolveGuardSummary(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = imeInfo,
-                isEdgeDockedPaused = false,
+                pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
             ).contains("键盘避让")
         )
@@ -69,9 +94,67 @@ class FreeformGuardStatusTest {
             FreeformGuardService.resolveGuardSummary(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
-                isEdgeDockedPaused = false,
+                pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
             ).contains("已开启外部拦截 (com.tencent.mm)")
+        )
+    }
+
+    @Test
+    fun evaluatesAutoStartEligibilityAcrossPreferencesAndPermissions() {
+        assertTrue(
+            FreeformGuardService.shouldAutoStartGuardService(
+                guardDesiredEnabled = true,
+                autoStartOnShizukuReady = true,
+                serviceAlreadyRunning = false,
+                shizukuGranted = true,
+                overlayGranted = true
+            )
+        )
+        assertFalse(
+            FreeformGuardService.shouldAutoStartGuardService(
+                guardDesiredEnabled = false,
+                autoStartOnShizukuReady = true,
+                serviceAlreadyRunning = false,
+                shizukuGranted = true,
+                overlayGranted = true
+            )
+        )
+        assertFalse(
+            FreeformGuardService.shouldAutoStartGuardService(
+                guardDesiredEnabled = true,
+                autoStartOnShizukuReady = false,
+                serviceAlreadyRunning = false,
+                shizukuGranted = true,
+                overlayGranted = true
+            )
+        )
+        assertFalse(
+            FreeformGuardService.shouldAutoStartGuardService(
+                guardDesiredEnabled = true,
+                autoStartOnShizukuReady = true,
+                serviceAlreadyRunning = true,
+                shizukuGranted = true,
+                overlayGranted = true
+            )
+        )
+        assertFalse(
+            FreeformGuardService.shouldAutoStartGuardService(
+                guardDesiredEnabled = true,
+                autoStartOnShizukuReady = true,
+                serviceAlreadyRunning = false,
+                shizukuGranted = false,
+                overlayGranted = true
+            )
+        )
+        assertFalse(
+            FreeformGuardService.shouldAutoStartGuardService(
+                guardDesiredEnabled = true,
+                autoStartOnShizukuReady = true,
+                serviceAlreadyRunning = false,
+                shizukuGranted = true,
+                overlayGranted = false
+            )
         )
     }
 }

@@ -21,7 +21,9 @@ data class FreeformWindowInfo(
     val imeBounds: Rect = Rect(),
     val imeSource: String = "none",
     val sourceApi: String = "none",
-    val timestampMs: Long = 0L
+    val timestampMs: Long = 0L,
+    val inScreenFreeformCount: Int = 0,
+    val inScreenFreeformPackages: List<String> = emptyList()
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -41,7 +43,9 @@ data class FreeformWindowInfo(
         imeBounds = readRectInts(parcel),
         imeSource = parcel.readString() ?: "none",
         sourceApi = parcel.readString() ?: "none",
-        timestampMs = parcel.readLong()
+        timestampMs = parcel.readLong(),
+        inScreenFreeformCount = parcel.readInt(),
+        inScreenFreeformPackages = parcel.createStringArrayList().orEmpty()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -62,6 +66,8 @@ data class FreeformWindowInfo(
         parcel.writeString(imeSource)
         parcel.writeString(sourceApi)
         parcel.writeLong(timestampMs)
+        parcel.writeInt(inScreenFreeformCount)
+        parcel.writeStringList(inScreenFreeformPackages)
     }
 
     override fun describeContents(): Int = 0
@@ -80,7 +86,9 @@ data class FreeformWindowInfo(
             focused == other.focused &&
             imeVisible == other.imeVisible &&
             imeHeight == other.imeHeight &&
-            rectEquals(imeBounds, other.imeBounds)
+            rectEquals(imeBounds, other.imeBounds) &&
+            inScreenFreeformCount == other.inScreenFreeformCount &&
+            inScreenFreeformPackages == other.inScreenFreeformPackages
     }
 
     fun sameOverlayGeometryAs(other: FreeformWindowInfo): Boolean {
@@ -93,7 +101,8 @@ data class FreeformWindowInfo(
             visible == other.visible &&
             imeVisible == other.imeVisible &&
             imeHeight == other.imeHeight &&
-            rectEquals(imeBounds, other.imeBounds)
+            rectEquals(imeBounds, other.imeBounds) &&
+            inScreenFreeformCount == other.inScreenFreeformCount
     }
 
     companion object {

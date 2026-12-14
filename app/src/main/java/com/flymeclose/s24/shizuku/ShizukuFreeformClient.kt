@@ -1,15 +1,21 @@
 package com.flymeclose.s24.shizuku
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import com.flymeclose.s24.BuildConfig
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.aidl.IFreeformCallback
 import com.flymeclose.s24.aidl.IFreeformService
+import com.flymeclose.s24.data.OverlaySettingsRepository
+import com.flymeclose.s24.service.FreeformGuardService
+import com.flymeclose.s24.util.PermissionHelper
+import com.flymeclose.s24.util.ShizukuStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +52,9 @@ object ShizukuFreeformClient {
 
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
+
+    @Volatile
+    private var appContext: Context? = null
 
     @Volatile
     private var initialized = false
@@ -102,7 +111,7 @@ object ShizukuFreeformClient {
     private val callback = object : IFreeformCallback.Stub() {
         override fun onStateChanged(info: FreeformWindowInfo?) {
             if (info != null) {
-                _windowInfo.value = info
+                updateWindowInfo(info)
             }
         }
 
@@ -155,7 +164,7 @@ object ShizukuFreeformClient {
                     }
                     val currentState = svc.queryCurrentState()
                     if (service === svc && currentState != null) {
-                        _windowInfo.value = currentState
+                        updateWindowInfo(currentState)
                     }
                 }.onFailure {
                     appendClientLog("registerCallback/query failed: ${it.message}")
@@ -178,6 +187,7 @@ object ShizukuFreeformClient {
         mainHandler.post {
             cancelPendingReconnect(resetBackoff = true)
             evaluateConnectionState()
+            tryAutoStartGuardIfEligible("binder_received")
             if ((guardServiceActive || uiForegroundActive) &&
                 _connectionState.value == ServiceConnectionState.DISCONNECTED
             ) {
@@ -200,13 +210,22 @@ object ShizukuFreeformClient {
             val granted = grantResult == PackageManager.PERMISSION_GRANTED
             appendClientLog("Shizuku permission result: granted=$granted")
             evaluateConnectionState()
-            if (granted && (guardServiceActive || uiForegroundActive)) {
-                bind()
+            if (granted) {
+                mainHandler.post {
+                    tryAutoStartGuardIfEligible("shizuku_permission_granted")
+                }
+                if (guardServiceActive || uiForegroundActive) {
+                    bind()
+                }
             }
         }
     }
 
-    fun init() {
+    fun init(context: Context? = null) {
+        if (context != null) {
+            appContext = context.applicationContext
+            OverlaySettingsRepository.init(context.applicationContext)
+        }
         if (initialized) {
             evaluateConnectionState()
             return
@@ -216,10 +235,40 @@ object ShizukuFreeformClient {
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionResultListener)
         evaluateConnectionState()
+        tryAutoStartGuardIfEligible("client_init")
         if ((guardServiceActive || uiForegroundActive) &&
             _connectionState.value == ServiceConnectionState.DISCONNECTED
         ) {
             bind()
+        }
+    }
+
+    fun tryAutoStartGuardIfEligible(reason: String) {
+        val ctx = appContext ?: return
+        val settings = OverlaySettingsRepository.settings.value
+        val eligible = FreeformGuardService.shouldAutoStartGuardService(
+            guardDesiredEnabled = settings.guardDesiredEnabled,
+            autoStartOnShizukuReady = settings.autoStartOnShizukuReady,
+            serviceAlreadyRunning = FreeformGuardService.isRunning.value,
+            shizukuGranted = PermissionHelper.getShizukuStatus() == ShizukuStatus.GRANTED,
+            overlayGranted = Settings.canDrawOverlays(ctx)
+        )
+        if (!eligible) return
+        runCatching {
+            FreeformGuardService.start(ctx)
+            appendClientLog("Auto-started FreeformGuardService ($reason)")
+        }.onFailure {
+            appendClientLog("Auto-start FreeformGuardService failed ($reason): ${it.javaClass.simpleName}: ${it.message}")
+        }
+    }
+
+    private fun updateWindowInfo(info: FreeformWindowInfo) {
+        _windowInfo.value = info
+        if (info.hasFreeform &&
+            info.packageName.isNotBlank() &&
+            info.packageName != BuildConfig.APPLICATION_ID
+        ) {
+            OverlaySettingsRepository.recordRecentFreeformPackage(info.packageName)
         }
     }
 
@@ -443,7 +492,7 @@ object ShizukuFreeformClient {
         val svc = service ?: return null
         return runCatching {
             val info = svc.queryCurrentState()
-            _windowInfo.value = info
+            updateWindowInfo(info)
             info
         }.onFailure {
             appendClientLog("queryCurrentState failed: ${it.message}")

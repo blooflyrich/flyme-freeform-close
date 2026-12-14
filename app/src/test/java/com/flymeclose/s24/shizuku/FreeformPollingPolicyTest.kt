@@ -96,9 +96,21 @@ class FreeformPollingPolicyTest {
             )
         )
 
-        // IME visible overrides stationary and edge-dock intervals -> 85ms
+        // IME visible initial active period -> 85ms
         assertEquals(
             85L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = true,
+                isEdgeDocked = false,
+                unchangedDurationMs = 500L
+            )
+        )
+
+        // IME visible stationary typing >= 3000ms -> 220ms backoff
+        assertEquals(
+            220L,
             FreeformUserService.computeNextPollIntervalMs(
                 hasFreeform = true,
                 listenerRegistered = true,

@@ -24,6 +24,7 @@ import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.data.OverlaySettings
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.overlay.MaskOverlayManager
+import com.flymeclose.s24.overlay.MaskPauseReason
 import com.flymeclose.s24.shizuku.ServiceConnectionState
 import com.flymeclose.s24.shizuku.ShizukuFreeformClient
 import com.flymeclose.s24.tile.FreeformTileService
@@ -202,6 +203,7 @@ class FreeformGuardService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             ShizukuFreeformClient.appendClientLog("FreeformGuardService received ACTION_STOP")
+            OverlaySettingsRepository.setGuardDesiredEnabled(false)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -259,6 +261,7 @@ class FreeformGuardService : Service() {
         ShizukuFreeformClient.setGuardServiceActive(false)
         serviceScope.cancel()
         _isRunning.value = false
+        _pauseReason.value = MaskPauseReason.NONE
         _maskStatus.value = "服务未运行 (零占用)"
         FreeformTileService.requestTileSync(this)
         ShizukuFreeformClient.appendClientLog("FreeformGuardService destroyed")
@@ -277,10 +280,10 @@ class FreeformGuardService : Service() {
             resolveGuardSummary(
                 connectionState = ShizukuFreeformClient.connectionState.value,
                 info = ShizukuFreeformClient.windowInfo.value,
-                isEdgeDockedPaused = if (::maskOverlayManager.isInitialized) {
-                    maskOverlayManager.isEdgeDockedPaused.value
+                pauseReason = if (::maskOverlayManager.isInitialized) {
+                    maskOverlayManager.pauseReason.value
                 } else {
-                    false
+                    MaskPauseReason.NONE
                 },
                 screenPaused = true
             )
@@ -302,6 +305,12 @@ class FreeformGuardService : Service() {
         serviceScope.launch {
             maskOverlayManager.overlayStatus.collect { status ->
                 _maskStatus.value = status
+            }
+        }
+
+        serviceScope.launch {
+            maskOverlayManager.pauseReason.collect { reason ->
+                _pauseReason.value = reason
             }
         }
 
@@ -343,7 +352,7 @@ class FreeformGuardService : Service() {
         val summary = resolveGuardSummary(
             connectionState = connState,
             info = info,
-            isEdgeDockedPaused = maskOverlayManager.isEdgeDockedPaused.value,
+            pauseReason = maskOverlayManager.pauseReason.value,
             screenPaused = screenPaused
         )
         updateNotificationSummary(summary)
@@ -401,6 +410,9 @@ class FreeformGuardService : Service() {
         private val _maskStatus = MutableStateFlow("服务未运行 (零占用)")
         val maskStatus: StateFlow<String> = _maskStatus.asStateFlow()
 
+        private val _pauseReason = MutableStateFlow(MaskPauseReason.NONE)
+        val pauseReason: StateFlow<MaskPauseReason> = _pauseReason.asStateFlow()
+
         fun start(context: Context) {
             val intent = Intent(context, FreeformGuardService::class.java)
             ContextCompat.startForegroundService(context, intent)
@@ -411,6 +423,20 @@ class FreeformGuardService : Service() {
         }
 
         internal fun shouldResumeOnScreenOn(isKeyguardLocked: Boolean): Boolean = !isKeyguardLocked
+
+        internal fun shouldAutoStartGuardService(
+            guardDesiredEnabled: Boolean,
+            autoStartOnShizukuReady: Boolean,
+            serviceAlreadyRunning: Boolean,
+            shizukuGranted: Boolean,
+            overlayGranted: Boolean
+        ): Boolean {
+            return guardDesiredEnabled &&
+                autoStartOnShizukuReady &&
+                !serviceAlreadyRunning &&
+                shizukuGranted &&
+                overlayGranted
+        }
 
         internal fun resolveDisconnectedMaskStatus(connectionState: ServiceConnectionState): String {
             return when (connectionState) {
@@ -425,7 +451,7 @@ class FreeformGuardService : Service() {
         internal fun resolveGuardSummary(
             connectionState: ServiceConnectionState,
             info: FreeformWindowInfo,
-            isEdgeDockedPaused: Boolean,
+            pauseReason: MaskPauseReason,
             screenPaused: Boolean
         ): String {
             if (screenPaused) {
@@ -440,8 +466,14 @@ class FreeformGuardService : Service() {
                     if (info.hasFreeform) {
                         val pkg = info.packageName.ifBlank { "task#${info.taskId}" }
                         when {
-                            isEdgeDockedPaused -> "已识别小窗 ($pkg) · 贴边暂停"
-                            info.imeVisible -> "已识别小窗 ($pkg) · 键盘避让"
+                            pauseReason == MaskPauseReason.MULTI_FREEFORM ->
+                                "多小窗共存 (${info.inScreenFreeformCount} 个) · 已自动暂停"
+                            pauseReason == MaskPauseReason.WHITELISTED ->
+                                "白名单跳过 ($pkg) · 已暂停拦截"
+                            pauseReason == MaskPauseReason.EDGE_DOCKED ->
+                                "已识别小窗 ($pkg) · 贴边暂停"
+                            info.imeVisible || pauseReason == MaskPauseReason.IME_HIDDEN ->
+                                "已识别小窗 ($pkg) · 键盘避让"
                             else -> "监控中 · 已开启外部拦截 ($pkg)"
                         }
                     } else {

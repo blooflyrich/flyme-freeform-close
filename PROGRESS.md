@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（已提交 `v1.3.0` 及 Tag `v1.3.0`）
-- **当前版本**：`v1.3.0`（`versionCode = 8`，`versionName = "1.3.0"`）
+- **Git 分支与版本**：`main`（`v1.4.0` 已实现并完成构建与实机验收，待按需提交 Commit / Tag）
+- **当前版本**：`v1.4.0`（`versionCode = 9`，`versionName = "1.4.0"`）
 - **更新时间**：`2026-12-14`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,454,352` 字节 / 约 `2.34 MB`）
-- **验证状态**：8 个单测套件共 34 项单元测试全绿通过（0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.3.0 (versionCode=8)` 并实机验收通过**。
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,491,025` 字节 / 约 `2.38 MB`）
+- **验证状态**：11 个单测套件共 42 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.4.0 (versionCode=9)` 并完成实机验收**。
 
 ---
 
@@ -19,11 +19,31 @@
 | `v1.2.0` | `897a293`（已提交） | 贴边暂存自动暂停、软键盘收起无缝恢复、初版热路径优化。 |
 | `v1.2.1` | 随 `v1.2.2` 合并提交 | CyIME / 第三方输入法精确高度解析（`mGivenVisibleInsets` / `mGivenContentInsets` / `touchable region`）、`window displays` Display #0 `mImeControlTarget`（`requestedVisibleTypes`）与 `InsetsSource type=ime` 快速收起感知、键盘收起后 `220ms` 窗口边界复检。 |
 | `v1.2.2` | `1c1e85c`（已提交） | 8 项深度性能优化全量落地 + Android 16 单窗模式实机安全审计与自动回退 + `ShizukuFreeformClient` `BINDING` 卡死修复 + 贴边拉回 `65ms` 唤醒突发轮询与收窄优化 + 亮屏 `resume` 强制补推修复。 |
-| `v1.3.0` | 已提交（Tag `v1.3.0`） | Release 固定签名框架 + `ci.yml` PR 门禁 + Tag/`versionName` 校验；`UserService` 断连退避重连 + 通知栏联动 + 关闭失败恢复 + 解锁恢复 + 旋转防错位 + 跨线程安全 + 清理单窗死代码 + 抽离手势识别器与 9 项新单测 + 抗压缩路线图 [ROADMAP.md](ROADMAP.md)。 |
+| `v1.3.0` | `68f7c28`（已提交，Tag `v1.3.0`） | Release 固定签名框架 + `ci.yml` PR 门禁 + Tag/`versionName` 校验；`UserService` 断连退避重连 + 通知栏联动 + 关闭失败恢复 + 解锁恢复 + 旋转防错位 + 跨线程安全 + 清理单窗死代码 + 抽离手势识别器与 9 项新单测 + 抗压缩路线图 [ROADMAP.md](ROADMAP.md)。 |
+| `v1.4.0` | 本地已验收（待提交） | 应用排除白名单（`<queries>` + 搜索勾选弹窗 + 一键排除最近小窗）、默认开启的多小窗共存自动暂停、状态栏/导航栏/手势条避让、分屏 `fallbackScreenW` 补全、`ImeProbe` Path 3 缓存 TTL 与打字静止期降频、主界面分层重构与 Shizuku/通知/自动恢复权限引导修复。 |
 
 ---
 
-## 3. `v1.3.0` 已完成改动清单（本地构建与校验全绿）
+## 3. `v1.4.0` 已完成改动清单（本地构建与实机校验全绿）
+
+1. **应用排除列表 / 白名单（`AndroidManifest.xml`、`OverlaySettingsRepository.kt`、`AppWhitelistDialog.kt`、`dialog_app_whitelist.xml`、`item_app_whitelist.xml`、`MaskOverlayManager.kt`）**：
+   - `AndroidManifest.xml` 仅声明 `<queries>`（`MAIN/LAUNCHER` 与 `moe.shizuku.privileged.api`），不申请 `QUERY_ALL_PACKAGES`；
+   - `OverlaySettingsRepository` 新增线程安全持久化字段 `excludedPackages`、`recentFreeformPackage` 等；`ShizukuFreeformClient` 在收到活跃小窗时自动记录最近小窗包名；
+   - `AppWhitelistDialog` 支持搜索、清空、已排除应用置顶与勾选保存；命中白名单时 `MaskOverlayManager` 自动撤罩并上报 `MaskPauseReason.WHITELISTED`（「白名单跳过」）。
+2. **多小窗共存保护（`FreeformWindowInfo.kt`、`FreeformTaskSelector.kt`、`FreeformUserService.kt`、`MaskOverlayManager.kt`、`FreeformGuardService.kt`）**：
+   - `FreeformTaskSelector.selectFreeforms()` 计算屏内非贴边可见小窗数量与包名列表，通过 `FreeformWindowInfo`（`inScreenFreeformCount` / `inScreenFreeformPackages`）经 AIDL 同步到宿主侧并参与 `sameOverlayGeometryAs` 去重判断；
+   - 新增开关 `pauseOnMultiFreeform`（默认 `true`），屏内可见小窗 ≥ 2 个时自动撤罩并同步通知栏为「多小窗共存 (N 个) · 已自动暂停」。
+3. **系统栏避让与边界加固（`MaskGeometryCalculator.kt`、`MaskOverlayManager.kt`、`FreeformProbeEngine.kt`、`ImeProbe.kt`、`FreeformUserService.kt`）**：
+   - `MaskOverlayManager` 从 `maximumWindowMetrics.windowInsets` 读取 `statusBars` / `navigationBars` / `mandatorySystemGestures`，经 `MaskGeometryCalculator.compute()` 避让顶部状态栏与底部导航/手势条；
+   - `FreeformProbeEngine` 补全分屏（`windowingMode == 6`）背景下的 `maxBounds` / `splitUnionRight` 及 `IDisplayManager.getDisplayInfo(0).logicalWidth` 冷路径回退宽度；
+   - `ImeProbe` 为 `cachedImmBounds` 与 `cachedDumpImeBounds` 增加 `1000ms` TTL 校验，防止 Path 3 切换悬浮键盘时误用过期高度；`FreeformUserService` 为输入法静止期（`>= 3000ms`）新增 `IME_STABLE_POLL_MS = 220L` 降频。
+4. **主界面重构与权限/自动恢复流程修复（`activity_main.xml`、`MainActivity.kt`、`PermissionHelper.kt`、`FlymeCloseApp.kt`、`FreeformTileService.kt`）**：
+   - 首页收束为「状态 + 总开关」「权限状态（全绿 `4/4` 自动折叠）」「常用配置（多小窗暂停 / Shizuku 自动恢复 / 白名单与最近小窗一键排除 / 边距滑块）」，并将绑定、刷新、红罩调试、任务树抓取与日志终端收纳进默认折叠的「开发者诊断」；
+   - `PermissionHelper` 补充一键拉起 Shizuku App 与通知永久拒绝跳转系统通知设置；`OverlaySettingsRepository` 持久化 `guardDesiredEnabled` 与 `autoStartOnShizukuReady`，并在 `FlymeCloseApp` 启动时初始化 `ShizukuFreeformClient`，实现 Shizuku 恢复/授权后自动拉起守护服务。
+
+---
+
+## 4. `v1.3.0` 已完成改动清单（归档）
 
 1. **Release 签名框架与 CI 质量门禁（`app/build.gradle.kts`、`.gitignore`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`）**：
    - 支持本地 `keystore.properties` 或 CI Secrets（`RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`）固定签名，未配置密钥时平滑回退 `debug.keystore`；
@@ -85,7 +105,32 @@
 
 ---
 
-## 4. 测试与 S24 Ultra 实机验收记录
+## 5. 测试与 S24 Ultra 实机验收记录
+
+### `v1.4.0` 构建与单测验证（`2026-12-14`）
+- **执行命令**：`.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --no-daemon`（全 D 盘构建，`C:\Users\lanxi\.gradle` 未创建）
+- **单元测试**：全绿通过，**11 个测试套件共 42 项单测 0 失败**（0 errors、0 skipped）：
+  - `FreeformWindowInfoTest`：2 项（新增 `inScreenFreeformCount` 几何与视觉去重校验）
+  - `MaskGeometryCalculatorTest`：9 项（新增横竖屏状态栏/导航栏/手势条及与 IME 组合避让）
+  - `MaskTapGestureRecognizerTest`：6 项
+  - `FreeformGuardStatusTest`：3 项（更新 `MaskPauseReason` 与自动恢复策略校验）
+  - `FreeformPollingPolicyTest`：3 项（新增 IME 静止期 `220ms` 退避校验）
+  - `FreeformProbeFallbackWidthTest`：2 项（`v1.4.0` 新增，验证分屏 `fallbackScreenW` 补全与贴边判定）
+  - `FreeformTaskSelectorTest`：5 项（新增多小窗计数与同 `taskId` 去重）
+  - `ImeBoundsCacheTest`：1 项（`v1.4.0` 新增，验证 `ImeProbe` 缓存 TTL 失效条件）
+  - `ImeDumpParserTest`：8 项
+  - `ReconnectBackoffPolicyTest`：1 项
+  - `PermissionFlowPolicyTest`：2 项（`v1.4.0` 新增，验证通知设置跳转条件与权限汇总）
+- **Lint 门禁**：`:app:lintDebug` 与 `:app:lintRelease` 均 **0 errors**。
+- **构建产物**：Release APK 输出至 `app/build/outputs/apk/release/app-release.apk`（`2,491,025` 字节 / 约 `2.38 MB`）。
+
+### `v1.4.0` S24 Ultra（Android 16）无线 ADB 实机验收（`2026-12-14`）
+- **覆盖升级与权限保留**：`adb install -r app/build/outputs/apk/release/app-release.apk` 成功（`versionCode=9`、`versionName=1.4.0`）；`SYSTEM_ALERT_WINDOW: allow`、`POST_NOTIFICATIONS` 与 Shizuku 授权均保留。
+- **UI 重构与白名单弹窗**：`uiautomator dump` 核验权限全绿自动折叠为 `全部就绪 (4/4)`、开发者诊断默认折叠；点击「管理白名单」正常加载已安装应用列表；单小窗关闭后主界面自动显示 `最近小窗：Breezy Weather (org.breezyweather)` 并解锁「一键排除」。
+- **系统栏避让与外点关闭**：开启 `org.breezyweather` 自由小窗（`[115, 1399 - 1339, 2959]`）实测 `FlymeCloseMask_TOP` 为 `[0, 129 - 1440, 844/1399]`（精准避让状态栏 `0..129`）、`FlymeCloseMask_BOTTOM` 为 `[0, 2959 - 1440, 3003]`（精准避让底部手势条 `3003..3120`）；`input tap 720 400` 后小窗立刻关闭且 4 条遮罩全部撤除。
+- **白名单跳过与多小窗共存暂停**：一键排除 `org.breezyweather` 后打开小窗零遮罩挂载；取消排除后同时打开 `org.breezyweather` 与 `moe.shizuku.privileged.api` 两个屏内小窗，`dumpsys window windows` 确认无 `FlymeCloseMask_*` 挂载；收尾清理所有测试小窗，保留单实例应用进程与单实例 `:freeform_probe`。
+
+### `v1.3.0` 构建与实机验收（归档）
 
 ### `v1.3.0` 构建与单测验证（`2026-12-14`）
 - **执行命令**：`.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --no-daemon`（全 D 盘构建，`C:\Users\lanxi\.gradle` 未创建）
@@ -115,16 +160,15 @@
 
 ---
 
-## 5. 待办与后续规划
+## 6. 待办与后续规划
 
 - [x] 完成 `v1.3.0` 代码、测试、Lint 门禁、签名框架、`ROADMAP.md` 固化与无线 ADB 实机安装验收
-- [x] 提交 `v1.3.0` Git Commit / Tag（可按需配置 `keystore.properties` / GitHub Secrets 后推送发版）
-- [ ] **开启新对话实施 `v1.4.0`**（详细清单与接力提示词见 [ROADMAP.md](ROADMAP.md)，包含应用排除白名单、默认开启的多小窗共存暂停开关、状态栏/导航栏避让、主界面与权限引导重构）
+- [x] 完成 `v1.4.0` 白名单、多小窗共存暂停、系统栏避让、主界面重构与 S24 Ultra 实机验收
 - [ ] **后续 `v1.5.0`**（详细清单见 [ROADMAP.md](ROADMAP.md)，包含关闭动作可选、震动反馈、设置页受限提示与 FAQ、全量中英文国际化）
 
 ---
 
-## 6. 构建与实机覆盖安装约定
+## 7. 构建与实机覆盖安装约定
 
 - **构建环境**：JDK 17、Android SDK（`compileSdk = 35`、`minSdk = 33`）。
 - **验证命令**：`./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon`。

@@ -149,5 +149,69 @@ class FreeformTaskSelectorTest {
         )
         // Normal in-screen freeform window must win over an edge-docked one
         assertEquals(52, FreeformTaskSelector.selectTopFreeform(mixed)?.taskId)
+        val mixedSelection = FreeformTaskSelector.selectFreeforms(mixed)
+        assertEquals(2, mixedSelection.visibleFreeforms.size)
+        assertEquals(1, mixedSelection.inScreenCount)
+        assertEquals(listOf(52), mixedSelection.inScreenFreeforms.map { it.taskId })
+    }
+
+    @Test
+    fun countsInScreenFreeformsAndDeduplicatesSameTaskId() {
+        val twoInScreen = listOf(
+            RawTaskSnapshot(
+                taskId = 61,
+                packageName = "com.tencent.mm",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = true,
+                bounds = PixelRect(100, 300, 1000, 1400),
+                zOrderIndex = 0,
+                screenWidth = 1440
+            ),
+            RawTaskSnapshot(
+                taskId = 61,
+                packageName = "com.tencent.mm",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = true,
+                bounds = PixelRect(100, 300, 1000, 1400),
+                zOrderIndex = 1,
+                screenWidth = 1440
+            ),
+            RawTaskSnapshot(
+                taskId = 62,
+                packageName = "com.eg.android.AlipayGphone",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = false,
+                bounds = PixelRect(250, 500, 1200, 1700),
+                zOrderIndex = 2,
+                screenWidth = 1440
+            )
+        )
+        val multiSelection = FreeformTaskSelector.selectFreeforms(twoInScreen)
+        assertEquals(61, multiSelection.topFreeform?.taskId)
+        assertEquals(2, multiSelection.inScreenCount)
+        assertEquals(listOf("com.tencent.mm", "com.eg.android.AlipayGphone"), multiSelection.inScreenFreeforms.map { it.packageName })
+
+        val loneEdgeDocked = listOf(
+            RawTaskSnapshot(
+                taskId = 71,
+                packageName = "com.tencent.mm",
+                windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+                displayId = 0,
+                visible = true,
+                focused = false,
+                bounds = PixelRect(1320, 840, 2558, 2511),
+                zOrderIndex = 0,
+                screenWidth = 1440
+            )
+        )
+        val dockedSelection = FreeformTaskSelector.selectFreeforms(loneEdgeDocked)
+        assertEquals(71, dockedSelection.topFreeform?.taskId)
+        assertEquals(0, dockedSelection.inScreenCount)
     }
 }

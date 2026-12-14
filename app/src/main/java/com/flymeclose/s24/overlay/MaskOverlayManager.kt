@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.data.OverlaySettings
@@ -22,6 +23,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.EnumMap
 import kotlin.math.roundToInt
+
+enum class MaskPauseReason {
+    NONE,
+    EDGE_DOCKED,
+    WHITELISTED,
+    MULTI_FREEFORM,
+    IME_HIDDEN
+}
 
 class MaskOverlayManager(
     context: Context,
@@ -51,8 +60,8 @@ class MaskOverlayManager(
     private val _overlayStatus = MutableStateFlow("已移除 (零占用)")
     val overlayStatus: StateFlow<String> = _overlayStatus.asStateFlow()
 
-    private val _isEdgeDockedPaused = MutableStateFlow(false)
-    val isEdgeDockedPaused: StateFlow<Boolean> = _isEdgeDockedPaused.asStateFlow()
+    private val _pauseReason = MutableStateFlow(MaskPauseReason.NONE)
+    val pauseReason: StateFlow<MaskPauseReason> = _pauseReason.asStateFlow()
 
     fun update(info: FreeformWindowInfo, settings: OverlaySettings) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -103,10 +112,32 @@ class MaskOverlayManager(
             hideAllInternal("已关闭冷却中 (taskId=${info.taskId})")
             return
         }
+        if (settings.pauseOnMultiFreeform && info.inScreenFreeformCount >= 2) {
+            hideAllInternal(
+                "已暂停 (多小窗共存 · ${info.inScreenFreeformCount} 个)",
+                pauseReason = MaskPauseReason.MULTI_FREEFORM
+            )
+            return
+        }
+        if (info.packageName.isNotBlank() && info.packageName in settings.excludedPackages) {
+            hideAllInternal(
+                "已暂停 (白名单跳过 · ${info.packageName})",
+                pauseReason = MaskPauseReason.WHITELISTED
+            )
+            return
+        }
 
-        val screenBounds = windowManager.maximumWindowMetrics.bounds
+        val metrics = windowManager.maximumWindowMetrics
+        val screenBounds = metrics.bounds
         val screenW = screenBounds.width()
         val screenH = screenBounds.height()
+        val windowInsets = metrics.windowInsets
+        val systemBars = windowInsets.getInsetsIgnoringVisibility(
+            WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+        )
+        val mandatoryGestures = windowInsets.getInsets(
+            WindowInsets.Type.mandatorySystemGestures()
+        )
         val density = appContext.resources.displayMetrics.density
 
         val freeformMarginPx = (settings.freeformMarginDp * density).roundToInt()
@@ -132,18 +163,22 @@ class MaskOverlayManager(
                 info.imeBounds.right,
                 info.imeBounds.bottom
             ),
-            imeSafetyBufferPx = imeBufferPx
+            imeSafetyBufferPx = imeBufferPx,
+            systemBarInsetTopPx = systemBars.top,
+            systemBarInsetBottomPx = maxOf(systemBars.bottom, mandatoryGestures.bottom),
+            systemBarInsetLeftPx = systemBars.left,
+            systemBarInsetRightPx = systemBars.right
         )
 
         if (plan.hiddenForEdgeDock) {
-            hideAllInternal("已暂停 (小窗贴边)", edgeDocked = true)
+            hideAllInternal("已暂停 (小窗贴边)", pauseReason = MaskPauseReason.EDGE_DOCKED)
             return
         }
         if (plan.hiddenForIme) {
-            hideAllInternal("已暂停 (避让软键盘)", edgeDocked = false)
+            hideAllInternal("已暂停 (避让软键盘)", pauseReason = MaskPauseReason.IME_HIDDEN)
             return
         }
-        _isEdgeDockedPaused.value = false
+        _pauseReason.value = MaskPauseReason.NONE
 
         activeTaskId = info.taskId
         val tintColor = if (settings.debugRedOverlay) DEBUG_RED_COLOR else Color.TRANSPARENT
@@ -247,10 +282,10 @@ class MaskOverlayManager(
         }
     }
 
-    private fun hideAllInternal(reason: String, edgeDocked: Boolean = false) {
+    private fun hideAllInternal(reason: String, pauseReason: MaskPauseReason = MaskPauseReason.NONE) {
         if (views.isEmpty() &&
             activeTaskId == -1 &&
-            _isEdgeDockedPaused.value == edgeDocked &&
+            _pauseReason.value == pauseReason &&
             _overlayStatus.value == reason
         ) {
             return
@@ -259,7 +294,7 @@ class MaskOverlayManager(
         for (slot in Slot.entries) {
             removeSlot(slot)
         }
-        _isEdgeDockedPaused.value = edgeDocked
+        _pauseReason.value = pauseReason
         _overlayStatus.value = reason
     }
 

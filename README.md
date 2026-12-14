@@ -13,14 +13,17 @@
 - **四边透明拦截遮罩（`MaskOverlayManager`）**：
   - 无小窗时完全移除视图、零内存/显存占用；仅在存在活跃小窗时动态挂载 **上、下、左、右 4 条透明 `View`**（`TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN | FLAG_LAYOUT_NO_LIMITS`，不使用 `FLAG_NOT_TOUCHABLE`）。
   - 透明态清空背景并启用 `WILL_NOT_DRAW` 实现挂载后零重绘，同时规避 Android 16 全屏单窗模式触发的 `FLAG_WINDOW_IS_OBSCURED` 拦截干扰。
-  - 支持围绕小窗外扩安全边距（默认 `20dp`，保留边角缩放热区）与屏幕侧边手势避让（默认 `24dp`，避免挡住系统侧滑返回 / One Hand Operation +）。
+  - 通过 `WindowMetrics.windowInsets` 自动避让顶部状态栏与底部导航/手势条，并支持围绕小窗外扩安全边距（默认 `20dp`，保留边角缩放热区）与屏幕侧边手势避让（默认 `24dp`，避免挡住系统侧滑返回 / One Hand Operation +）。
   - 触摸判定采用预缓存的平方阈值 `touchSlopSq`，仅单指干净轻点（位移 ≤ `scaledTouchSlop` 且按下 `< 300ms`）触发 `IActivityTaskManager.removeTask(taskId)` 秒关小窗并立即撤除遮罩；滑动或长按忽略。
-- **贴边暂存自动避让**：当三星小窗被左滑或右滑拖到屏幕边缘「贴边隐藏/暂存」（窗口宽度 ≥ 40% 移出屏外）时自动撤除遮罩、通知显示「贴边暂停」，挂机期间轮询自动降至 `1300ms`；点开或拖回屏内触发状态事件时立即开启短时 `65ms` 唤醒突发窗口（`1.2s`），确保拖回后极速恢复遮罩、立刻点击外部不穿透（多小窗并存时优先屏内正常小窗）。
-- **软键盘智能避让与无缝恢复**：通过 `IInputMethodManager` 反射及 Display #0 流式 `IBinder.dump`（`window displays` `mImeControlTarget` / `InsetsSource type=ime` 与早停解析，结合 `mGivenVisibleInsets` / `mGivenContentInsets` 精确计算实际可见高度，兼容 CyIME 等第三方输入法）实时感知软键盘弹出与收起，底部键盘自动收缩下遮罩，悬浮键盘或边界未知时整组隐藏遮罩，打字不误关；键盘弹出期间启用 `85ms` 轻量 IME 快检，收起键盘后无缝恢复遮罩并做边界复检。
+- **应用白名单与多小窗共存保护**：
+  - 仅通过 `<queries>` 查询桌面可启动应用（不申请 `QUERY_ALL_PACKAGES`），支持搜索勾选排除应用及在首页一键排除最近打开的小窗应用，命中白名单时自动撤罩。
+  - 默认开启「多小窗共存时自动暂停拦截」开关：检测到屏内同时存在 2 个及以上可见自由窗口时自动暂停遮罩，避免点击第 2 个小窗时误关顶层小窗。
+- **贴边暂存自动避让**：当三星小窗被左滑或右滑拖到屏幕边缘「贴边隐藏/暂存」（窗口宽度 ≥ 40% 移出屏外，兼容分屏背景下的屏幕宽度回退）时自动撤除遮罩、通知显示「贴边暂停」，挂机期间轮询自动降至 `1300ms`；点开或拖回屏内触发状态事件时立即开启短时 `65ms` 唤醒突发窗口（`1.2s`），确保拖回后极速恢复遮罩、立刻点击外部不穿透（多小窗并存时优先屏内正常小窗）。
+- **软键盘智能避让与无缝恢复**：通过 `IInputMethodManager` 反射及 Display #0 流式 `IBinder.dump`（`window displays` `mImeControlTarget` / `InsetsSource type=ime` 与早停解析，结合 `mGivenVisibleInsets` / `mGivenContentInsets` 精确计算实际可见高度，兼容 CyIME 等第三方输入法）实时感知软键盘弹出与收起，底部键盘自动收缩下遮罩，悬浮键盘或边界未知时整组隐藏遮罩，打字不误关；键盘弹出期间启用 `85ms` 轻量 IME 快检（静止打字期平滑降频至 `220ms`），收起键盘后无缝恢复遮罩并做边界复检。
 - **极致轻量化与省电优化**：
   - 无小窗且监听器就绪时纯事件驱动、**0 定时轮询**；正常小窗活跃期 `300ms` 灵敏跟踪，静止 ≥ `3s` 自动平滑退避至 `800ms`；息屏彻底注销 `ITaskStackListener` 并撤罩暂停探针，亮屏即时恢复；突发任务栈回调通过 `AtomicBoolean` 合并防抖（活跃期 `45ms` / 空闲期 `80ms`）。
   - `FreeformProbeEngine` 全反射字段/方法缓存、先以原始类型剪枝跳过约 90% 后台不可见任务、`FreeformWindowInfo` 在主界面退后台后仅几何变化才广播 IPC，配合异步 `oneway` Binder 调用消除主线程阻塞。
-  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴与半透明红色调试可视化开关（`#33FF0000`），Release APK 经 R8 裁剪约 **2.33 MB**。
+  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴、Shizuku 恢复自动启动与折叠式「开发者诊断」调试区，Release APK 经 R8 裁剪约 **2.38 MB**。
 
 ---
 

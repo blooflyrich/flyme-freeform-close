@@ -361,7 +361,8 @@ class FreeformUserService : IFreeformService.Stub() {
         preProbedIme: ImeProbeResult? = null,
         rescheduleIfNeeded: Boolean = true
     ): FreeformWindowInfo {
-        val (snap, sourceApi) = probeEngine.queryActiveFreeform(::log)
+        val (selection, sourceApi) = probeEngine.queryFreeformSelection(::log)
+        val snap = selection.topFreeform
         val isEdgeDocked = snap != null && MaskGeometryCalculator.isEdgeDocked(
             snap.effectiveBounds,
             snap.screenWidth
@@ -397,7 +398,11 @@ class FreeformUserService : IFreeformService.Stub() {
                 imeBounds = ime.bounds,
                 imeSource = ime.source,
                 sourceApi = sourceApi,
-                timestampMs = snapshotTimestampMs
+                timestampMs = snapshotTimestampMs,
+                inScreenFreeformCount = selection.inScreenCount,
+                inScreenFreeformPackages = selection.inScreenFreeforms
+                    .map { it.packageName }
+                    .filter { it.isNotBlank() }
             )
         } else {
             FreeformWindowInfo(
@@ -453,9 +458,14 @@ class FreeformUserService : IFreeformService.Stub() {
             if (visualChanged) {
                 log(
                     if (info.hasFreeform) {
+                        val multiSuffix = if (info.inScreenFreeformCount > 1) {
+                            " inScreen=${info.inScreenFreeformCount}"
+                        } else {
+                            ""
+                        }
                         "Detected Freeform ($reason): taskId=${info.taskId} pkg=${info.packageName} " +
                             "bounds=${info.bounds.toShortString()} root=${info.rootBounds.toShortString()} " +
-                            "ime=${info.imeVisible}(h=${info.imeHeight}) via ${info.sourceApi}"
+                            "ime=${info.imeVisible}(h=${info.imeHeight}) via ${info.sourceApi}$multiSuffix"
                     } else {
                         "Freeform cleared ($reason)"
                     }
@@ -509,6 +519,7 @@ class FreeformUserService : IFreeformService.Stub() {
         internal const val STABLE_BACKOFF_AFTER_MS = 3000L
         internal const val DEFAULT_IDLE_POLL_MS = 1500L
         internal const val IME_ACTIVE_POLL_MS = 85L
+        internal const val IME_STABLE_POLL_MS = 220L
         private const val IME_FULL_REFRESH_MODULO = 5
         private const val TASK_STACK_DEBOUNCE_ACTIVE_MS = 45L
         private const val TASK_STACK_DEBOUNCE_IDLE_MS = 80L
@@ -526,13 +537,14 @@ class FreeformUserService : IFreeformService.Stub() {
             edgeDockWakeMs: Long = EDGE_DOCK_WAKE_POLL_MS,
             idleMs: Long = DEFAULT_IDLE_POLL_MS,
             imeActiveMs: Long = IME_ACTIVE_POLL_MS,
+            imeStableMs: Long = IME_STABLE_POLL_MS,
             stableThresholdMs: Long = STABLE_BACKOFF_AFTER_MS
         ): Long {
             if (!hasFreeform) {
                 return if (listenerRegistered) 0L else idleMs
             }
             if (imeVisible) {
-                return imeActiveMs
+                return if (unchangedDurationMs >= stableThresholdMs) imeStableMs else imeActiveMs
             }
             if (isEdgeDocked) {
                 return if (edgeDockWakeActive) edgeDockWakeMs else edgeDockedMs

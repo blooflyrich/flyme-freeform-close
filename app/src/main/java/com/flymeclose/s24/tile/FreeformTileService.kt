@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.service.FreeformGuardService
 import com.flymeclose.s24.ui.MainActivity
 import com.flymeclose.s24.util.PermissionHelper
@@ -23,7 +24,9 @@ class FreeformTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        OverlaySettingsRepository.init(this)
         if (FreeformGuardService.isRunning.value) {
+            OverlaySettingsRepository.setGuardDesiredEnabled(false)
             FreeformGuardService.stop(this)
             syncTileUi(false)
             return
@@ -32,6 +35,7 @@ class FreeformTileService : TileService() {
         val shizukuReady = PermissionHelper.getShizukuStatus() == ShizukuStatus.GRANTED
         val overlayReady = Settings.canDrawOverlays(this)
         if (shizukuReady && overlayReady) {
+            OverlaySettingsRepository.setGuardDesiredEnabled(true)
             FreeformGuardService.start(this)
             syncTileUi(true)
         } else {

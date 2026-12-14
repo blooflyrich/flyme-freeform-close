@@ -35,8 +35,10 @@ class ImeProbe {
 
     private var lastImmHeight: Int = 0
     private val cachedImmBounds = Rect()
+    private var lastImmBoundsUpdatedNs: Long = 0L
     private var lastDumpImeShown: Boolean = false
     private val cachedDumpImeBounds = Rect()
+    private var lastDumpBoundsUpdatedNs: Long = 0L
 
     private val dumpReaderExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ImeDumpReader").apply { isDaemon = true }
@@ -126,6 +128,7 @@ class ImeProbe {
                         val rect = Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
                         lastImmHeight = h
                         cachedImmBounds.set(rect)
+                        lastImmBoundsUpdatedNs = System.nanoTime()
                         return ImeProbeResult(
                             visible = true,
                             height = displayIme.height,
@@ -135,7 +138,9 @@ class ImeProbe {
                     }
                 }
 
-                if (h == lastImmHeight && !cachedImmBounds.isEmpty) {
+                if (h == lastImmHeight &&
+                    isBoundsCacheValid(!cachedImmBounds.isEmpty, System.nanoTime(), lastImmBoundsUpdatedNs)
+                ) {
                     return ImeProbeResult(
                         visible = true,
                         height = cachedImmBounds.height().takeIf { it > 0 } ?: h,
@@ -177,8 +182,10 @@ class ImeProbe {
                 lastImmHeight = h
                 if (!rect.isEmpty) {
                     cachedImmBounds.set(rect)
+                    lastImmBoundsUpdatedNs = System.nanoTime()
                 } else {
                     cachedImmBounds.setEmpty()
+                    lastImmBoundsUpdatedNs = 0L
                 }
                 return ImeProbeResult(
                     visible = true,
@@ -201,6 +208,7 @@ class ImeProbe {
                     val rect = Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
                     lastDumpImeShown = true
                     cachedDumpImeBounds.set(rect)
+                    lastDumpBoundsUpdatedNs = System.nanoTime()
                     return ImeProbeResult(
                         visible = true,
                         height = displayIme.height,
@@ -240,10 +248,13 @@ class ImeProbe {
         if (!isShown) {
             lastDumpImeShown = false
             cachedDumpImeBounds.setEmpty()
+            lastDumpBoundsUpdatedNs = 0L
             return ImeProbeResult(visible = false, height = 0, bounds = Rect(), source = "IBinder.dump(input_method=false)")
         }
 
-        if (lastDumpImeShown && !cachedDumpImeBounds.isEmpty) {
+        if (lastDumpImeShown &&
+            isBoundsCacheValid(!cachedDumpImeBounds.isEmpty, System.nanoTime(), lastDumpBoundsUpdatedNs)
+        ) {
             return ImeProbeResult(
                 visible = true,
                 height = cachedDumpImeBounds.height(),
@@ -271,14 +282,17 @@ class ImeProbe {
                 if (!parsed.visible) {
                     lastDumpImeShown = false
                     cachedDumpImeBounds.setEmpty()
+                    lastDumpBoundsUpdatedNs = 0L
                     return ImeProbeResult(visible = false, height = 0, bounds = Rect(), source = "IBinder.dump(window=false)")
                 }
                 val rect = Rect(parsed.left, parsed.top, parsed.right, parsed.bottom)
                 lastDumpImeShown = true
                 if (parsed.height > 0) {
                     cachedDumpImeBounds.set(rect)
+                    lastDumpBoundsUpdatedNs = System.nanoTime()
                 } else {
                     cachedDumpImeBounds.setEmpty()
+                    lastDumpBoundsUpdatedNs = 0L
                 }
                 return ImeProbeResult(
                     visible = true,
@@ -290,6 +304,7 @@ class ImeProbe {
         }
         lastDumpImeShown = true
         cachedDumpImeBounds.setEmpty()
+        lastDumpBoundsUpdatedNs = 0L
         return ImeProbeResult(visible = true, height = fallbackHeight, bounds = Rect(), source = "IBinder.dump(input_method=true)")
     }
 
@@ -334,11 +349,28 @@ class ImeProbe {
     fun resetCache() {
         lastImmHeight = 0
         cachedImmBounds.setEmpty()
+        lastImmBoundsUpdatedNs = 0L
         lastDumpImeShown = false
         cachedDumpImeBounds.setEmpty()
+        lastDumpBoundsUpdatedNs = 0L
     }
 
     fun shutdown() {
         runCatching { dumpReaderExecutor.shutdownNow() }
+    }
+
+    companion object {
+        internal const val BOUNDS_CACHE_TTL_MS = 1000L
+
+        internal fun isBoundsCacheValid(
+            hasCachedBounds: Boolean,
+            nowNs: Long,
+            updatedAtNs: Long,
+            ttlMs: Long = BOUNDS_CACHE_TTL_MS
+        ): Boolean {
+            if (!hasCachedBounds || updatedAtNs <= 0L) return false
+            val ageNs = nowNs - updatedAtNs
+            return ageNs in 0L until (ttlMs * 1_000_000L)
+        }
     }
 }

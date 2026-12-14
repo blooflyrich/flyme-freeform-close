@@ -118,6 +118,15 @@ class FreeformProbeEngine {
     @Volatile
     private var getMaxBoundsMethod: Method? = null
 
+    @Volatile
+    private var displayProxy: Any? = null
+
+    @Volatile
+    private var getDisplayInfoMethod: Method? = null
+
+    @Volatile
+    private var displayLogicalWidthField: Field? = null
+
     private val taskFieldCache = HashMap<Class<*>, TaskFieldCache>(4)
 
     @SuppressLint("PrivateApi")
@@ -148,6 +157,7 @@ class FreeformProbeEngine {
                                     .invoke(null, amBinder)
                             }
 
+                            initDisplayManagerReflection(getService, log)
                             initWindowConfigReflection(log)
                         }.onFailure {
                             val cause = it.cause ?: it
@@ -160,6 +170,36 @@ class FreeformProbeEngine {
             }
         }
         return atmProxy
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun initDisplayManagerReflection(getService: Method, log: (String) -> Unit) {
+        runCatching {
+            val dmBinder = getService.invoke(null, "display") as? IBinder ?: return
+            val dmStub = Class.forName("android.hardware.display.IDisplayManager\$Stub")
+            val dm = dmStub.getMethod("asInterface", IBinder::class.java).invoke(null, dmBinder)
+            val getInfo = dm?.javaClass?.getMethod("getDisplayInfo", Int::class.javaPrimitiveType)
+            val displayInfoClass = Class.forName("android.view.DisplayInfo")
+            val logicalWidthField = displayInfoClass.getField("logicalWidth")
+            displayProxy = dm
+            getDisplayInfoMethod = getInfo
+            displayLogicalWidthField = logicalWidthField
+        }.onFailure {
+            log("DisplayManager reflection init warning: ${it.message}")
+        }
+    }
+
+    private fun queryDisplayLogicalWidth(log: (String) -> Unit): Int {
+        val dm = displayProxy ?: return 0
+        val method = getDisplayInfoMethod ?: return 0
+        val field = displayLogicalWidthField ?: return 0
+        return runCatching {
+            val info = method.invoke(dm, 0) ?: return 0
+            (field.getInt(info)).coerceAtLeast(0)
+        }.onFailure {
+            val cause = it.cause ?: it
+            log("IDisplayManager.getDisplayInfo(0) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+        }.getOrDefault(0)
     }
 
     @SuppressLint("PrivateApi", "BlockedPrivateApi")
@@ -197,14 +237,21 @@ class FreeformProbeEngine {
     }
 
     fun queryActiveFreeform(log: (String) -> Unit): Pair<RawTaskSnapshot?, String> {
-        val atm = ensureInitialized(log) ?: return null to "atm_null"
+        val (selection, sourceApi) = queryFreeformSelection(log)
+        return selection.topFreeform to sourceApi
+    }
+
+    fun queryFreeformSelection(log: (String) -> Unit): Pair<FreeformSelectionResult, String> {
+        val atm = ensureInitialized(log) ?: return FreeformSelectionResult() to "atm_null"
         val (rawList, sourceApi) = fetchTaskObjects(atm, log)
         if (rawList.isEmpty()) {
-            return null to sourceApi
+            return FreeformSelectionResult() to sourceApi
         }
 
         val freeformSnapshots = ArrayList<RawTaskSnapshot>(2)
-        var fallbackScreenW = 0
+        var fullscreenMaxW = 0
+        var anyVisibleMaxW = 0
+        var splitUnionRight = 0
 
         for (idx in rawList.indices) {
             val item = rawList[idx] ?: continue
@@ -217,42 +264,59 @@ class FreeformProbeEngine {
             val winCfg = windowConfigField?.get(config) ?: continue
             val windowingMode = (getWinModeMethod?.invoke(winCfg) as? Int) ?: 0
 
-            if (windowingMode == 1) {
-                if (fallbackScreenW == 0) {
-                    val maxW = (getMaxBoundsMethod?.invoke(winCfg) as? Rect)?.width() ?: 0
-                    val w = if (maxW > 0) {
-                        maxW
-                    } else {
-                        (getWinBoundsMethod?.invoke(winCfg) as? Rect)?.width()
-                            ?: (fields.boundsField?.get(item) as? Rect)?.width()
-                            ?: 0
-                    }
-                    if (w > 0) {
-                        fallbackScreenW = w
-                    }
+            if (windowingMode == FreeformTaskSelector.WINDOWING_MODE_FREEFORM) {
+                extractFreeformSnapshot(item, idx, fields, winCfg, windowingMode, log)?.let {
+                    freeformSnapshots.add(it)
                 }
                 continue
             }
 
-            if (windowingMode != FreeformTaskSelector.WINDOWING_MODE_FREEFORM) continue
+            val maxW = (getMaxBoundsMethod?.invoke(winCfg) as? Rect)?.width() ?: 0
+            if (maxW > anyVisibleMaxW) {
+                anyVisibleMaxW = maxW
+            }
 
-            extractFreeformSnapshot(item, idx, fields, winCfg, windowingMode, log)?.let {
-                freeformSnapshots.add(it)
+            if (windowingMode == WINDOWING_MODE_FULLSCREEN && fullscreenMaxW == 0) {
+                val w = if (maxW > 0) {
+                    maxW
+                } else {
+                    (getWinBoundsMethod?.invoke(winCfg) as? Rect)?.width()
+                        ?: (fields.boundsField?.get(item) as? Rect)?.width()
+                        ?: 0
+                }
+                if (w > 0) {
+                    fullscreenMaxW = w
+                }
+            } else if (windowingMode == WINDOWING_MODE_MULTI_WINDOW) {
+                val winRect = (getWinBoundsMethod?.invoke(winCfg) as? Rect)
+                    ?: (fields.boundsField?.get(item) as? Rect)
+                if (winRect != null && winRect.left >= 0 && winRect.right > winRect.left) {
+                    if (winRect.right > splitUnionRight) {
+                        splitUnionRight = winRect.right
+                    }
+                }
             }
         }
 
         if (freeformSnapshots.isEmpty()) {
-            return null to sourceApi
+            return FreeformSelectionResult() to sourceApi
         }
 
-        val resolvedSnapshots = if (fallbackScreenW > 0 && freeformSnapshots.any { it.screenWidth <= 0 }) {
-            freeformSnapshots.map { snap ->
-                if (snap.screenWidth > 0) snap else snap.copy(screenWidth = fallbackScreenW)
-            }
-        } else {
-            freeformSnapshots
+        var fallbackScreenW = resolveFallbackScreenWidth(
+            fullscreenMaxW = fullscreenMaxW,
+            anyVisibleMaxW = anyVisibleMaxW,
+            splitUnionRight = splitUnionRight
+        )
+        val needsColdFallback = freeformSnapshots.any { snap ->
+            snap.screenWidth <= 0 ||
+                (fallbackScreenW <= snap.screenWidth && snap.screenWidth == snap.effectiveBounds.width)
         }
-        return FreeformTaskSelector.selectTopFreeform(resolvedSnapshots) to sourceApi
+        if (fallbackScreenW <= 0 && needsColdFallback) {
+            fallbackScreenW = queryDisplayLogicalWidth(log)
+        }
+
+        val resolvedSnapshots = applyFallbackScreenWidth(freeformSnapshots, fallbackScreenW)
+        return FreeformTaskSelector.selectFreeforms(resolvedSnapshots) to sourceApi
     }
 
     private fun fetchTaskObjects(atm: Any, log: (String) -> Unit): Pair<List<*>, String> {
@@ -524,6 +588,42 @@ class FreeformProbeEngine {
     private fun Rect.toPixelRect(): PixelRect = PixelRect(left, top, right, bottom)
 
     companion object {
+        private const val WINDOWING_MODE_FULLSCREEN = 1
+        private const val WINDOWING_MODE_MULTI_WINDOW = 6
         private val EMPTY_INT_ARRAY = IntArray(0)
+
+        internal fun resolveFallbackScreenWidth(
+            fullscreenMaxW: Int,
+            anyVisibleMaxW: Int,
+            splitUnionRight: Int,
+            displayLogicalWidth: Int = 0
+        ): Int {
+            return when {
+                fullscreenMaxW > 0 -> fullscreenMaxW
+                anyVisibleMaxW > 0 -> anyVisibleMaxW
+                splitUnionRight > 0 -> splitUnionRight
+                displayLogicalWidth > 0 -> displayLogicalWidth
+                else -> 0
+            }
+        }
+
+        internal fun applyFallbackScreenWidth(
+            snapshots: List<RawTaskSnapshot>,
+            fallbackScreenW: Int
+        ): List<RawTaskSnapshot> {
+            if (fallbackScreenW <= 0) return snapshots
+            var changed = false
+            val mapped = snapshots.map { snap ->
+                val needsFallback = snap.screenWidth <= 0 ||
+                    (fallbackScreenW > snap.screenWidth && snap.screenWidth == snap.effectiveBounds.width)
+                if (needsFallback) {
+                    changed = true
+                    snap.copy(screenWidth = fallbackScreenW)
+                } else {
+                    snap
+                }
+            }
+            return if (changed) mapped else snapshots
+        }
     }
 }

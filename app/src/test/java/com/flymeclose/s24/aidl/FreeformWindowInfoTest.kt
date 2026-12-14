@@ -27,7 +27,9 @@ class FreeformWindowInfoTest {
         imeBounds: Rect = rect(0, 0, 0, 0),
         imeSource: String = "none",
         sourceApi: String = "getAllRootTaskInfosOnDisplay(0)",
-        timestampMs: Long = 1000L
+        timestampMs: Long = 1000L,
+        inScreenFreeformCount: Int = 1,
+        inScreenFreeformPackages: List<String> = listOf("com.tencent.mm")
     ): FreeformWindowInfo {
         return FreeformWindowInfo(
             hasFreeform = true,
@@ -46,7 +48,9 @@ class FreeformWindowInfoTest {
             imeBounds = imeBounds,
             imeSource = imeSource,
             sourceApi = sourceApi,
-            timestampMs = timestampMs
+            timestampMs = timestampMs,
+            inScreenFreeformCount = inScreenFreeformCount,
+            inScreenFreeformPackages = inScreenFreeformPackages
         )
     }
 
@@ -78,5 +82,8 @@ class FreeformWindowInfoTest {
         assertFalse(base.sameOverlayGeometryAs(base.copy(imeVisible = true)))
         assertFalse(base.sameOverlayGeometryAs(base.copy(imeHeight = 1091)))
         assertFalse(base.sameOverlayGeometryAs(base.copy(imeBounds = rect(0, 2029, 1440, 3120))))
+        assertFalse(base.sameOverlayGeometryAs(base.copy(inScreenFreeformCount = 2)))
+        assertTrue(base.sameOverlayGeometryAs(base.copy(inScreenFreeformPackages = listOf("com.tencent.mm", "com.android.chrome"))))
+        assertFalse(base.sameVisualStateAs(base.copy(inScreenFreeformPackages = listOf("com.tencent.mm", "com.android.chrome"))))
     }
 }

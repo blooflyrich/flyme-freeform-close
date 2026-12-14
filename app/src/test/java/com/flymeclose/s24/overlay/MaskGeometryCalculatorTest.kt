@@ -285,6 +285,84 @@ class MaskGeometryCalculatorTest {
         assertTrue(dockedPlan.activeRects().isEmpty())
     }
 
+    @Test
+    fun avoidsTopStatusBarAndBottomNavigationOrGestureBarsInPortraitAndLandscape() {
+        // Portrait with status bar (112px) and 3-button nav bar (144px)
+        val portraitPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 500, 1220, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 112,
+            systemBarInsetBottomPx = 144
+        )
+        assertEquals(4, portraitPlan.activeCount)
+        assertEquals(PixelRect(72, 112, 1368, 440), portraitPlan.top)
+        assertEquals(PixelRect(72, 1960, 1368, 2976), portraitPlan.bottom)
+        assertNoOverlap(portraitPlan.activeRects())
+
+        // Freeform extending into status bar / nav bar clamps safely inside system bar insets
+        val overlappingBarsPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 40, 1220, 3050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 112,
+            systemBarInsetBottomPx = 144
+        )
+        assertNull(overlappingBarsPlan.top)
+        assertNull(overlappingBarsPlan.bottom)
+        assertEquals(PixelRect(72, 112, 160, 2976), overlappingBarsPlan.left)
+        assertEquals(PixelRect(1280, 112, 1368, 2976), overlappingBarsPlan.right)
+        assertNoOverlap(overlappingBarsPlan.activeRects())
+
+        // Landscape with side nav bar (144px > edgeGestureMarginPx 72px) and bottom gesture bar (64px)
+        val landscapePlan = MaskGeometryCalculator.compute(
+            screenWidth = 3120,
+            screenHeight = 1440,
+            freeformBounds = PixelRect(600, 260, 2200, 1100),
+            freeformMarginPx = 40,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 80,
+            systemBarInsetBottomPx = 64,
+            systemBarInsetLeftPx = 0,
+            systemBarInsetRightPx = 144
+        )
+        assertEquals(4, landscapePlan.activeCount)
+        assertEquals(PixelRect(72, 80, 2976, 220), landscapePlan.top)
+        assertEquals(PixelRect(72, 1140, 2976, 1376), landscapePlan.bottom)
+        assertNoOverlap(landscapePlan.activeRects())
+
+        // IME visible with bottom nav inset still clamps usableBottom to min(imeTop, navSafeBottom)
+        val imeWithNavPlan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 400, 1220, 1800),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 30,
+            systemBarInsetTopPx = 112,
+            systemBarInsetBottomPx = 144
+        )
+        assertEquals(PixelRect(72, 112, 1368, 340), imeWithNavPlan.top)
+        assertEquals(PixelRect(72, 1860, 1368, 1999), imeWithNavPlan.bottom)
+        assertNoOverlap(imeWithNavPlan.activeRects())
+    }
+
     private fun assertNoOverlap(rects: List<PixelRect>) {
         for (i in rects.indices) {
             for (j in i + 1 until rects.size) {

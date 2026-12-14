@@ -9,7 +9,13 @@ import kotlinx.coroutines.flow.asStateFlow
 data class OverlaySettings(
     val freeformMarginDp: Int = DEFAULT_FREEFORM_MARGIN_DP,
     val edgeGestureMarginDp: Int = DEFAULT_EDGE_GESTURE_MARGIN_DP,
-    val debugRedOverlay: Boolean = false
+    val debugRedOverlay: Boolean = false,
+    val excludedPackages: Set<String> = emptySet(),
+    val pauseOnMultiFreeform: Boolean = true,
+    val guardDesiredEnabled: Boolean = false,
+    val autoStartOnShizukuReady: Boolean = true,
+    val recentFreeformPackage: String = "",
+    val notificationPermissionRequested: Boolean = false
 ) {
     companion object {
         const val DEFAULT_FREEFORM_MARGIN_DP = 20
@@ -24,6 +30,12 @@ object OverlaySettingsRepository {
     private const val KEY_FREEFORM_MARGIN_DP = "freeform_margin_dp"
     private const val KEY_EDGE_MARGIN_DP = "edge_gesture_margin_dp"
     private const val KEY_DEBUG_RED = "debug_red_overlay"
+    private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
+    private const val KEY_PAUSE_MULTI_FREEFORM = "pause_on_multi_freeform"
+    private const val KEY_GUARD_DESIRED_ENABLED = "guard_desired_enabled"
+    private const val KEY_AUTO_START_SHIZUKU = "auto_start_on_shizuku_ready"
+    private const val KEY_RECENT_FREEFORM_PACKAGE = "recent_freeform_package"
+    private const val KEY_NOTIFICATION_PERM_REQUESTED = "notification_perm_requested"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -37,6 +49,11 @@ object OverlaySettingsRepository {
             if (prefs != null) return
             val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
+            val excluded = sp.getStringSet(KEY_EXCLUDED_PACKAGES, null)
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                .orEmpty()
             _settings.value = OverlaySettings(
                 freeformMarginDp = sp.getInt(
                     KEY_FREEFORM_MARGIN_DP,
@@ -46,31 +63,142 @@ object OverlaySettingsRepository {
                     KEY_EDGE_MARGIN_DP,
                     OverlaySettings.DEFAULT_EDGE_GESTURE_MARGIN_DP
                 ).coerceIn(OverlaySettings.MIN_DP, OverlaySettings.MAX_DP),
-                debugRedOverlay = sp.getBoolean(KEY_DEBUG_RED, false)
+                debugRedOverlay = sp.getBoolean(KEY_DEBUG_RED, false),
+                excludedPackages = excluded,
+                pauseOnMultiFreeform = sp.getBoolean(KEY_PAUSE_MULTI_FREEFORM, true),
+                guardDesiredEnabled = sp.getBoolean(KEY_GUARD_DESIRED_ENABLED, false),
+                autoStartOnShizukuReady = sp.getBoolean(KEY_AUTO_START_SHIZUKU, true),
+                recentFreeformPackage = sp.getString(KEY_RECENT_FREEFORM_PACKAGE, "")?.trim().orEmpty(),
+                notificationPermissionRequested = sp.getBoolean(KEY_NOTIFICATION_PERM_REQUESTED, false)
             )
         }
     }
 
     fun setFreeformMarginDp(dp: Int) {
         val clamped = dp.coerceIn(OverlaySettings.MIN_DP, OverlaySettings.MAX_DP)
-        val current = _settings.value
-        if (current.freeformMarginDp == clamped) return
-        _settings.value = current.copy(freeformMarginDp = clamped)
-        prefs?.edit()?.putInt(KEY_FREEFORM_MARGIN_DP, clamped)?.apply()
+        synchronized(this) {
+            val current = _settings.value
+            if (current.freeformMarginDp == clamped) return
+            _settings.value = current.copy(freeformMarginDp = clamped)
+            prefs?.edit()?.putInt(KEY_FREEFORM_MARGIN_DP, clamped)?.apply()
+        }
     }
 
     fun setEdgeGestureMarginDp(dp: Int) {
         val clamped = dp.coerceIn(OverlaySettings.MIN_DP, OverlaySettings.MAX_DP)
-        val current = _settings.value
-        if (current.edgeGestureMarginDp == clamped) return
-        _settings.value = current.copy(edgeGestureMarginDp = clamped)
-        prefs?.edit()?.putInt(KEY_EDGE_MARGIN_DP, clamped)?.apply()
+        synchronized(this) {
+            val current = _settings.value
+            if (current.edgeGestureMarginDp == clamped) return
+            _settings.value = current.copy(edgeGestureMarginDp = clamped)
+            prefs?.edit()?.putInt(KEY_EDGE_MARGIN_DP, clamped)?.apply()
+        }
     }
 
     fun setDebugRedOverlay(enabled: Boolean) {
-        val current = _settings.value
-        if (current.debugRedOverlay == enabled) return
-        _settings.value = current.copy(debugRedOverlay = enabled)
-        prefs?.edit()?.putBoolean(KEY_DEBUG_RED, enabled)?.apply()
+        synchronized(this) {
+            val current = _settings.value
+            if (current.debugRedOverlay == enabled) return
+            _settings.value = current.copy(debugRedOverlay = enabled)
+            prefs?.edit()?.putBoolean(KEY_DEBUG_RED, enabled)?.apply()
+        }
+    }
+
+    fun setExcludedPackages(packages: Set<String>) {
+        val cleaned = packages.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        synchronized(this) {
+            val current = _settings.value
+            if (current.excludedPackages == cleaned) return
+            _settings.value = current.copy(excludedPackages = cleaned)
+            prefs?.edit()?.putStringSet(KEY_EXCLUDED_PACKAGES, HashSet(cleaned))?.apply()
+        }
+    }
+
+    fun addExcludedPackage(pkg: String) {
+        val trimmed = pkg.trim()
+        if (trimmed.isBlank()) return
+        synchronized(this) {
+            val current = _settings.value
+            if (trimmed in current.excludedPackages) return
+            val updated = current.excludedPackages + trimmed
+            _settings.value = current.copy(excludedPackages = updated)
+            prefs?.edit()?.putStringSet(KEY_EXCLUDED_PACKAGES, HashSet(updated))?.apply()
+        }
+    }
+
+    fun removeExcludedPackage(pkg: String) {
+        val trimmed = pkg.trim()
+        if (trimmed.isBlank()) return
+        synchronized(this) {
+            val current = _settings.value
+            if (trimmed !in current.excludedPackages) return
+            val updated = current.excludedPackages - trimmed
+            _settings.value = current.copy(excludedPackages = updated)
+            prefs?.edit()?.putStringSet(KEY_EXCLUDED_PACKAGES, HashSet(updated))?.apply()
+        }
+    }
+
+    fun toggleExcludedPackage(pkg: String): Boolean {
+        val trimmed = pkg.trim()
+        if (trimmed.isBlank()) return false
+        synchronized(this) {
+            val current = _settings.value
+            val nowExcluded = trimmed !in current.excludedPackages
+            val updated = if (nowExcluded) {
+                current.excludedPackages + trimmed
+            } else {
+                current.excludedPackages - trimmed
+            }
+            _settings.value = current.copy(excludedPackages = updated)
+            prefs?.edit()?.putStringSet(KEY_EXCLUDED_PACKAGES, HashSet(updated))?.apply()
+            return nowExcluded
+        }
+    }
+
+    fun setPauseOnMultiFreeform(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.pauseOnMultiFreeform == enabled) return
+            _settings.value = current.copy(pauseOnMultiFreeform = enabled)
+            prefs?.edit()?.putBoolean(KEY_PAUSE_MULTI_FREEFORM, enabled)?.apply()
+        }
+    }
+
+    fun setGuardDesiredEnabled(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.guardDesiredEnabled == enabled) return
+            _settings.value = current.copy(guardDesiredEnabled = enabled)
+            prefs?.edit()?.putBoolean(KEY_GUARD_DESIRED_ENABLED, enabled)?.apply()
+        }
+    }
+
+    fun setAutoStartOnShizukuReady(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.autoStartOnShizukuReady == enabled) return
+            _settings.value = current.copy(autoStartOnShizukuReady = enabled)
+            prefs?.edit()?.putBoolean(KEY_AUTO_START_SHIZUKU, enabled)?.apply()
+        }
+    }
+
+    fun recordRecentFreeformPackage(pkg: String) {
+        val trimmed = pkg.trim()
+        if (trimmed.isBlank()) return
+        if (_settings.value.recentFreeformPackage == trimmed) return
+        synchronized(this) {
+            val current = _settings.value
+            if (current.recentFreeformPackage == trimmed) return
+            _settings.value = current.copy(recentFreeformPackage = trimmed)
+            prefs?.edit()?.putString(KEY_RECENT_FREEFORM_PACKAGE, trimmed)?.apply()
+        }
+    }
+
+    fun setNotificationPermissionRequested(requested: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.notificationPermissionRequested == requested) return
+            _settings.value = current.copy(notificationPermissionRequested = requested)
+            prefs?.edit()?.putBoolean(KEY_NOTIFICATION_PERM_REQUESTED, requested)?.apply()
+        }
     }
 }

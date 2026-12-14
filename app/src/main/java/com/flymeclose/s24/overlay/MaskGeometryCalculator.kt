@@ -47,7 +47,11 @@ object MaskGeometryCalculator {
         imeVisible: Boolean,
         imeHeightPx: Int,
         imeBounds: PixelRect,
-        imeSafetyBufferPx: Int = 0
+        imeSafetyBufferPx: Int = 0,
+        systemBarInsetTopPx: Int = 0,
+        systemBarInsetBottomPx: Int = 0,
+        systemBarInsetLeftPx: Int = 0,
+        systemBarInsetRightPx: Int = 0
     ): MaskLayoutPlan {
         if (screenWidth <= 0 || screenHeight <= 0 || !freeformBounds.isValidPositive) {
             return MaskLayoutPlan()
@@ -56,24 +60,31 @@ object MaskGeometryCalculator {
             return MaskLayoutPlan(hiddenForEdgeDock = true)
         }
 
-        val usableLeft = edgeGestureMarginPx.coerceIn(0, screenWidth / 3)
-        val usableRight = (screenWidth - edgeGestureMarginPx).coerceIn(usableLeft, screenWidth)
+        val leftAvoid = maxOf(edgeGestureMarginPx.coerceAtLeast(0), systemBarInsetLeftPx.coerceAtLeast(0))
+        val rightAvoid = maxOf(edgeGestureMarginPx.coerceAtLeast(0), systemBarInsetRightPx.coerceAtLeast(0))
+        val usableLeft = leftAvoid.coerceIn(0, screenWidth / 3)
+        val usableRight = (screenWidth - rightAvoid).coerceIn(usableLeft, screenWidth)
         if (usableRight <= usableLeft) {
             return MaskLayoutPlan()
         }
 
+        val usableTop = systemBarInsetTopPx.coerceIn(0, screenHeight / 3)
+        val navSafeBottom = (screenHeight - systemBarInsetBottomPx.coerceIn(0, screenHeight / 3))
+            .coerceIn(usableTop, screenHeight)
+
         val usableBottom: Int
         val imeClipped: Boolean
         if (!imeVisible) {
-            usableBottom = screenHeight
+            usableBottom = navSafeBottom
             imeClipped = false
         } else {
             val hasValidBounds = imeBounds.isValidPositive
+            val imeUsableBottom: Int
             if (hasValidBounds) {
                 val isFullScreenContainerBounds = imeBounds.height >= (screenHeight * 0.85f).toInt()
                 if (isFullScreenContainerBounds) {
                     if (imeHeightPx in 1 until (screenHeight * 0.85f).toInt()) {
-                        usableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                        imeUsableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
                         imeClipped = true
                     } else {
                         return MaskLayoutPlan(hiddenForIme = true)
@@ -85,29 +96,30 @@ object MaskGeometryCalculator {
                     if (isFloatingIme) {
                         return MaskLayoutPlan(hiddenForIme = true)
                     }
-                    usableBottom = (imeBounds.top - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                    imeUsableBottom = (imeBounds.top - imeSafetyBufferPx).coerceIn(0, screenHeight)
                     imeClipped = true
                 }
             } else if (imeHeightPx > 0) {
-                usableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                imeUsableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
                 imeClipped = true
             } else {
                 // Soft keyboard is visible but exact height/bounds are unknown: hide masks safely.
                 return MaskLayoutPlan(hiddenForIme = true)
             }
+            usableBottom = minOf(imeUsableBottom, navSafeBottom)
         }
 
-        if (usableBottom <= 0) {
+        if (usableBottom <= usableTop) {
             return MaskLayoutPlan(hiddenForIme = imeVisible, imeClipped = imeClipped)
         }
 
         val safeMargin = freeformMarginPx.coerceAtLeast(0)
         val holeLeft = (freeformBounds.left - safeMargin).coerceIn(usableLeft, usableRight)
         val holeRight = (freeformBounds.right + safeMargin).coerceIn(holeLeft, usableRight)
-        val holeTop = (freeformBounds.top - safeMargin).coerceIn(0, usableBottom)
+        val holeTop = (freeformBounds.top - safeMargin).coerceIn(usableTop, usableBottom)
         val holeBottom = (freeformBounds.bottom + safeMargin).coerceIn(holeTop, usableBottom)
 
-        val topStrip = nonEmptyOrNull(usableLeft, 0, usableRight, holeTop)
+        val topStrip = nonEmptyOrNull(usableLeft, usableTop, usableRight, holeTop)
         val bottomStrip = nonEmptyOrNull(usableLeft, holeBottom, usableRight, usableBottom)
         val leftStrip = nonEmptyOrNull(usableLeft, holeTop, holeLeft, holeBottom)
         val rightStrip = nonEmptyOrNull(holeRight, holeTop, usableRight, holeBottom)

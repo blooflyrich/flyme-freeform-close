@@ -22,9 +22,22 @@ data class PermissionSnapshot(
     val overlayGranted: Boolean,
     val notificationGranted: Boolean,
     val batteryOptimizationIgnored: Boolean
-)
+) {
+    val allGranted: Boolean
+        get() = shizukuStatus == ShizukuStatus.GRANTED &&
+            overlayGranted &&
+            notificationGranted &&
+            batteryOptimizationIgnored
+
+    val missingCount: Int
+        get() = (if (shizukuStatus == ShizukuStatus.GRANTED) 0 else 1) +
+            (if (overlayGranted) 0 else 1) +
+            (if (notificationGranted) 0 else 1) +
+            (if (batteryOptimizationIgnored) 0 else 1)
+}
 
 object PermissionHelper {
+    const val SHIZUKU_PACKAGE_NAME = "moe.shizuku.privileged.api"
 
     fun snapshot(context: Context): PermissionSnapshot {
         return PermissionSnapshot(
@@ -52,11 +65,25 @@ object PermissionHelper {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun createLaunchShizukuIntent(context: Context): Intent? {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE_NAME)
+            ?: return null
+        return launchIntent.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
     fun createOverlaySettingsIntent(context: Context): Intent {
         return Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:${context.packageName}")
         )
+    }
+
+    fun createNotificationSettingsIntent(context: Context): Intent {
+        return Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
     }
 
     @SuppressLint("BatteryLife")
@@ -72,5 +99,12 @@ object PermissionHelper {
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}")
         )
+    }
+
+    fun shouldRouteToNotificationSettings(
+        alreadyRequested: Boolean,
+        shouldShowRationale: Boolean
+    ): Boolean {
+        return alreadyRequested && !shouldShowRationale
     }
 }
