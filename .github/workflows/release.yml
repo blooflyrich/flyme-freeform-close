@@ -40,10 +40,38 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           fi
 
-      - name: Run unit tests and assemble Release APK
+      - name: Verify tag matches versionName
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -euo pipefail
+          VERSION_NAME=$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
+          EXPECTED_TAG="v${VERSION_NAME}"
+          if [ "${TAG_NAME}" != "${EXPECTED_TAG}" ]; then
+            echo "Error: Tag '${TAG_NAME}' does not match app/build.gradle.kts versionName '${VERSION_NAME}' (expected '${EXPECTED_TAG}')." >&2
+            exit 1
+          fi
+
+      - name: Run unit tests, lint, and assemble Release APK
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_TMP="${RUNNER_TEMP}/release.keystore"
+          trap 'rm -f "${KEYSTORE_TMP}"' EXIT
+          if [ -n "${RELEASE_KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ] && [ -n "${RELEASE_KEY_ALIAS:-}" ] && [ -n "${RELEASE_KEY_PASSWORD:-}" ]; then
+            printf '%s' "${RELEASE_KEYSTORE_BASE64}" | tr -d '\r\n' | base64 --decode > "${KEYSTORE_TMP}"
+            export RELEASE_KEYSTORE_PATH="${KEYSTORE_TMP}"
+            echo "SIGNING_MODE=release" >> "${GITHUB_ENV}"
+          else
+            echo "::warning::Release signing secrets not configured; falling back to ephemeral debug keystore."
+            echo "SIGNING_MODE=debug-fallback" >> "${GITHUB_ENV}"
+          fi
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease --no-daemon --stacktrace
 
       - name: Publish GitHub Release
         env:
@@ -61,7 +89,7 @@ jobs:
           if [ -n "$TAG_BODY" ]; then
             {
               printf '%s\n\n' "$TAG_BODY"
-              printf '### 构建校验\n- `%s` SHA-256: `%s`\n' "$APK_NAME" "$SHA256"
+              printf '### 构建校验\n- `%s` SHA-256: `%s`\n- 签名模式: `%s`\n' "$APK_NAME" "$SHA256" "${SIGNING_MODE:-unknown}"
             } > dist/release-notes.md
             NOTES_ARGS=(--notes-file dist/release-notes.md)
           else

@@ -1,5 +1,6 @@
 # Local machine paths & personal helper scripts
 local.properties
+keystore.properties
 build_debug.ps1
 LOCAL_ENV.md
 

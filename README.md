@@ -45,11 +45,16 @@
 
 > **Windows 提示**：如果本机路径包含中文字符，AGP 编译 `.aidl` 时可能触发 `MalformedInputException`。请将工程放在纯英文路径下构建，或使用 `subst` 映射临时英文盘符后再执行 Gradle。
 
+### Release 签名配置（可选，默认回退 debug）
+
+- **本地固定签名**：在仓库根目录创建已被 `.gitignore` 忽略的 `keystore.properties`（包含 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`），Gradle 会自动切换为固定 Release 签名以支持持续覆盖升级；未配置时自动回退默认 `debug.keystore`。
+- **GitHub Actions 自动发版**：在仓库 Secrets 中配置 `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`，发版工作流将自动校验 Tag 与 `versionName` 一致性并使用正式密钥签名。
+
 ---
 
 ## 项目进度
 
-版本演进、性能优化明细与 S24 Ultra 实机验收记录请参见 [PROGRESS.md](PROGRESS.md)。
+版本演进、性能优化明细与 S24 Ultra 实机验收记录请参见 [PROGRESS.md](PROGRESS.md)，后续版本迭代规划与接力约定请参见 [ROADMAP.md](ROADMAP.md)。
 
 ---
 

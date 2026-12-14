@@ -65,6 +65,30 @@ object ShizukuFreeformClient {
     @Volatile
     private var bindRequested = false
 
+    @Volatile
+    private var userInitiatedUnbind = false
+
+    private val reconnectBackoff = ReconnectBackoffPolicy()
+
+    private val reconnectRunnable = Runnable {
+        if (userInitiatedUnbind || (!guardServiceActive && !uiForegroundActive)) {
+            return@Runnable
+        }
+        if (service?.asBinder()?.pingBinder() == true) {
+            reconnectBackoff.reset()
+            return@Runnable
+        }
+        val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        val granted = alive && runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (!granted) {
+            evaluateConnectionState()
+            return@Runnable
+        }
+        bindInternal(resetBackoff = false)
+    }
+
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(BuildConfig.APPLICATION_ID, FreeformUserService::class.java.name)
@@ -95,6 +119,7 @@ object ShizukuFreeformClient {
             if (binder == null || !binder.isBinderAlive) {
                 appendClientLog("onServiceConnected received dead binder")
                 _connectionState.value = ServiceConnectionState.DISCONNECTED
+                scheduleReconnectIfNeeded("dead_binder")
                 return
             }
             if (!guardServiceActive && !uiForegroundActive) {
@@ -104,6 +129,7 @@ object ShizukuFreeformClient {
             }
             val svc = IFreeformService.Stub.asInterface(binder)
             service = svc
+            cancelPendingReconnect(resetBackoff = true)
             _connectionState.value = ServiceConnectionState.CONNECTED
             appendClientLog("UserService connected: $name")
             ioExecutor.execute {
@@ -111,6 +137,7 @@ object ShizukuFreeformClient {
                     if (service === svc) {
                         service = null
                         _connectionState.value = ServiceConnectionState.DISCONNECTED
+                        mainHandler.post { scheduleReconnectIfNeeded("ping_failed") }
                     }
                     return@execute
                 }
@@ -142,12 +169,14 @@ object ShizukuFreeformClient {
             service = null
             _windowInfo.value = FreeformWindowInfo()
             evaluateConnectionState()
+            mainHandler.post { scheduleReconnectIfNeeded("disconnected") }
         }
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         appendClientLog("Shizuku binder received")
         mainHandler.post {
+            cancelPendingReconnect(resetBackoff = true)
             evaluateConnectionState()
             if ((guardServiceActive || uiForegroundActive) &&
                 _connectionState.value == ServiceConnectionState.DISCONNECTED
@@ -159,6 +188,7 @@ object ShizukuFreeformClient {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         bindRequested = false
+        cancelPendingReconnect(resetBackoff = true)
         appendClientLog("Shizuku binder dead")
         service = null
         _windowInfo.value = FreeformWindowInfo()
@@ -241,6 +271,14 @@ object ShizukuFreeformClient {
     }
 
     fun bind() {
+        bindInternal(resetBackoff = true)
+    }
+
+    private fun bindInternal(resetBackoff: Boolean) {
+        userInitiatedUnbind = false
+        if (resetBackoff) {
+            cancelPendingReconnect(resetBackoff = true)
+        }
         val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!alive) {
             _connectionState.value = ServiceConnectionState.SHIZUKU_NOT_RUNNING
@@ -255,6 +293,7 @@ object ShizukuFreeformClient {
         }
         if (service?.asBinder()?.pingBinder() == true) {
             bindRequested = false
+            reconnectBackoff.reset()
             _connectionState.value = ServiceConnectionState.CONNECTED
             return
         }
@@ -268,6 +307,7 @@ object ShizukuFreeformClient {
             if (!bindRequested) return@execute
             if (service?.asBinder()?.isBinderAlive == true) {
                 bindRequested = false
+                cancelPendingReconnect(resetBackoff = true)
                 _connectionState.value = ServiceConnectionState.CONNECTED
                 return@execute
             }
@@ -278,14 +318,50 @@ object ShizukuFreeformClient {
                 appendClientLog("bindUserService failed: ${it.javaClass.simpleName}: ${it.message}")
                 if (service == null) {
                     _connectionState.value = ServiceConnectionState.DISCONNECTED
+                    mainHandler.post { scheduleReconnectIfNeeded("bind_failed") }
                 }
             }
+        }
+    }
+
+    private fun scheduleReconnectIfNeeded(reason: String) {
+        if (userInitiatedUnbind || (!guardServiceActive && !uiForegroundActive)) {
+            return
+        }
+        if (service?.asBinder()?.pingBinder() == true ||
+            (bindRequested && _connectionState.value == ServiceConnectionState.BINDING)
+        ) {
+            return
+        }
+        val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        val granted = alive && runCatching {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (!granted) {
+            return
+        }
+        val delayMs = reconnectBackoff.nextDelayMs()
+        if (delayMs == null) {
+            appendClientLog("UserService reconnect attempts exhausted ($reason)")
+            return
+        }
+        val attempt = reconnectBackoff.attemptCount()
+        mainHandler.removeCallbacks(reconnectRunnable)
+        appendClientLog("Scheduling UserService reconnect #$attempt in ${delayMs}ms ($reason)")
+        mainHandler.postDelayed(reconnectRunnable, delayMs)
+    }
+
+    private fun cancelPendingReconnect(resetBackoff: Boolean) {
+        mainHandler.removeCallbacks(reconnectRunnable)
+        if (resetBackoff) {
+            reconnectBackoff.reset()
         }
     }
 
     fun setGuardServiceActive(active: Boolean) {
         guardServiceActive = active
         if (active) {
+            userInitiatedUnbind = false
             init()
             evaluateConnectionState()
             if (_connectionState.value == ServiceConnectionState.DISCONNECTED) {
@@ -313,6 +389,7 @@ object ShizukuFreeformClient {
             }
         }
         if (active) {
+            userInitiatedUnbind = false
             synchronized(logDeque) {
                 _logs.value = logDeque.toList()
             }
@@ -339,7 +416,9 @@ object ShizukuFreeformClient {
     }
 
     fun unbind() {
+        userInitiatedUnbind = true
         bindRequested = false
+        cancelPendingReconnect(resetBackoff = true)
         val svc = service
         service = null
         _windowInfo.value = FreeformWindowInfo()

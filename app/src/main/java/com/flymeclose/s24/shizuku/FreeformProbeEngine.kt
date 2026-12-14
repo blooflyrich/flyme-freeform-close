@@ -84,18 +84,38 @@ class FreeformProbeEngine {
         }
     }
 
+    private val initLock = Any()
+
+    @Volatile
     private var atmProxy: Any? = null
+
+    @Volatile
     private var amProxy: Any? = null
+
+    @Volatile
     private var initAttempted = false
 
     private var cachedFetchStrategy: FetchStrategy? = null
+
+    @Volatile
     private var cachedAtmRemoveTaskMethod: Method? = null
+
+    @Volatile
     private var cachedAmRemoveTaskMethod: Method? = null
 
+    @Volatile
     private var windowConfigField: Field? = null
+
+    @Volatile
     private var getWinModeMethod: Method? = null
+
+    @Volatile
     private var getWinBoundsMethod: Method? = null
+
+    @Volatile
     private var getAppBoundsMethod: Method? = null
+
+    @Volatile
     private var getMaxBoundsMethod: Method? = null
 
     private val taskFieldCache = HashMap<Class<*>, TaskFieldCache>(4)
@@ -103,33 +123,40 @@ class FreeformProbeEngine {
     @SuppressLint("PrivateApi")
     fun ensureInitialized(log: (String) -> Unit): Any? {
         if (!initAttempted) {
-            initAttempted = true
-            runCatching {
-                val smClass = Class.forName("android.os.ServiceManager")
-                val getService = smClass.getMethod("getService", String::class.java)
+            synchronized(initLock) {
+                if (!initAttempted) {
+                    try {
+                        runCatching {
+                            val smClass = Class.forName("android.os.ServiceManager")
+                            val getService = smClass.getMethod("getService", String::class.java)
 
-                val atmBinder = getService.invoke(null, "activity_task") as? IBinder
-                if (atmBinder != null) {
-                    val atmStub = Class.forName("android.app.IActivityTaskManager\$Stub")
-                    atmProxy = atmStub.getMethod("asInterface", IBinder::class.java)
-                        .invoke(null, atmBinder)
-                    log("Bound IActivityTaskManager proxy: ${atmProxy?.javaClass?.name}")
-                    logAtmMethodSignatures(atmProxy!!, log)
-                } else {
-                    log("ServiceManager.getService(activity_task) returned null")
+                            val atmBinder = getService.invoke(null, "activity_task") as? IBinder
+                            if (atmBinder != null) {
+                                val atmStub = Class.forName("android.app.IActivityTaskManager\$Stub")
+                                atmProxy = atmStub.getMethod("asInterface", IBinder::class.java)
+                                    .invoke(null, atmBinder)
+                                log("Bound IActivityTaskManager proxy: ${atmProxy?.javaClass?.name}")
+                                logAtmMethodSignatures(atmProxy!!, log)
+                            } else {
+                                log("ServiceManager.getService(activity_task) returned null")
+                            }
+
+                            val amBinder = getService.invoke(null, "activity") as? IBinder
+                            if (amBinder != null) {
+                                val amStub = Class.forName("android.app.IActivityManager\$Stub")
+                                amProxy = amStub.getMethod("asInterface", IBinder::class.java)
+                                    .invoke(null, amBinder)
+                            }
+
+                            initWindowConfigReflection(log)
+                        }.onFailure {
+                            val cause = it.cause ?: it
+                            log("FreeformProbeEngine init failed: ${cause.javaClass.simpleName}: ${cause.message}")
+                        }
+                    } finally {
+                        initAttempted = true
+                    }
                 }
-
-                val amBinder = getService.invoke(null, "activity") as? IBinder
-                if (amBinder != null) {
-                    val amStub = Class.forName("android.app.IActivityManager\$Stub")
-                    amProxy = amStub.getMethod("asInterface", IBinder::class.java)
-                        .invoke(null, amBinder)
-                }
-
-                initWindowConfigReflection(log)
-            }.onFailure {
-                val cause = it.cause ?: it
-                log("FreeformProbeEngine init failed: ${cause.javaClass.simpleName}: ${cause.message}")
             }
         }
         return atmProxy
