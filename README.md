@@ -14,7 +14,11 @@
   - 无小窗时完全移除视图、零内存/显存占用；仅在存在活跃小窗时动态挂载 **上、下、左、右 4 条透明 `View`**（`TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN | FLAG_LAYOUT_NO_LIMITS`，不使用 `FLAG_NOT_TOUCHABLE`）。
   - 透明态清空背景并启用 `WILL_NOT_DRAW` 实现挂载后零重绘，同时规避 Android 16 全屏单窗模式触发的 `FLAG_WINDOW_IS_OBSCURED` 拦截干扰。
   - 通过 `WindowMetrics.windowInsets` 自动避让顶部状态栏与底部导航/手势条，并支持围绕小窗外扩安全边距（默认 `20dp`，保留边角缩放热区）与屏幕侧边手势避让（默认 `24dp`，避免挡住系统侧滑返回 / One Hand Operation +）。
-  - 触摸判定采用预缓存的平方阈值 `touchSlopSq`，仅单指干净轻点（位移 ≤ `scaledTouchSlop` 且按下 `< 300ms`）触发 `IActivityTaskManager.removeTask(taskId)` 秒关小窗并立即撤除遮罩；滑动或长按忽略。
+  - 触摸判定采用预缓存的平方阈值 `touchSlopSq`，仅单指干净轻点（位移 ≤ `scaledTouchSlop` 且按下 `< 300ms`）触发外点动作并立即撤除遮罩；支持**「彻底关闭（`removeTask`） / 退至后台（`moveTaskToBack`） / 收起为三星悬浮图标（`minimizeTaskById`）」** 3 种动作、**双击外部防误触**（`350ms`）以及**轻震反馈**；滑动或长按忽略。
+- **系统安全受限感知与内置 FAQ**：
+  - `OverlayRestrictionProbe` 事件驱动流式监测 `HIDE_NON_SYSTEM_OVERLAY_WINDOWS` 与 `mIsForceHiddenNonSystemOverlayWindow`，在系统权限/安全页面强制隐藏悬浮窗时主动提示用户，并在离开受保护界面后自动恢复；首页内置常见使用问题 FAQ 弹窗。
+- **全量中英文国际化与多屏边界隔离**：
+  - 全量抽取 `values/strings.xml`（英文默认）与 `values-zh-rCN/strings.xml`（简体中文）；小窗与遮罩隔离内置主屏（`Display #0`），避免三星 DeX / 外接桌面模式误触发关闭，并在开发者诊断中输出 `inDesktopWindowing` 与外接屏任务统计。
 - **应用白名单与多小窗共存保护**：
   - 仅通过 `<queries>` 查询桌面可启动应用（不申请 `QUERY_ALL_PACKAGES`），支持搜索勾选排除应用及在首页一键排除最近打开的小窗应用，命中白名单时自动撤罩。
   - 默认开启「多小窗共存时自动暂停拦截」开关：检测到屏内同时存在 2 个及以上可见自由窗口时自动暂停遮罩，避免点击第 2 个小窗时误关顶层小窗。
@@ -23,7 +27,7 @@
 - **极致轻量化与省电优化**：
   - 无小窗且监听器就绪时纯事件驱动、**0 定时轮询**；正常小窗活跃期 `300ms` 灵敏跟踪，静止 ≥ `3s` 自动平滑退避至 `800ms`；息屏彻底注销 `ITaskStackListener` 并撤罩暂停探针，亮屏即时恢复；突发任务栈回调通过 `AtomicBoolean` 合并防抖（活跃期 `45ms` / 空闲期 `80ms`）。
   - `FreeformProbeEngine` 全反射字段/方法缓存、先以原始类型剪枝跳过约 90% 后台不可见任务、`FreeformWindowInfo` 在主界面退后台后仅几何变化才广播 IPC，配合异步 `oneway` Binder 调用消除主线程阻塞。
-  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴、Shizuku 恢复自动启动与折叠式「开发者诊断」调试区，Release APK 经 R8 裁剪约 **2.38 MB**。
+  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴、Shizuku 恢复自动启动与折叠式「开发者诊断」调试区，Release APK 经 R8 裁剪约 **2.47 MB**。
 
 ---
 

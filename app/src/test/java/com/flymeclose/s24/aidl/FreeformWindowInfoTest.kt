@@ -83,7 +83,11 @@ class FreeformWindowInfoTest {
         assertFalse(base.sameOverlayGeometryAs(base.copy(imeHeight = 1091)))
         assertFalse(base.sameOverlayGeometryAs(base.copy(imeBounds = rect(0, 2029, 1440, 3120))))
         assertFalse(base.sameOverlayGeometryAs(base.copy(inScreenFreeformCount = 2)))
+        assertFalse(base.sameOverlayGeometryAs(base.copy(overlayForceHidden = true)))
+        assertFalse(base.sameOverlayGeometryAs(base.copy(overlayHiddenByPackage = "com.android.settings")))
         assertTrue(base.sameOverlayGeometryAs(base.copy(inScreenFreeformPackages = listOf("com.tencent.mm", "com.android.chrome"))))
         assertFalse(base.sameVisualStateAs(base.copy(inScreenFreeformPackages = listOf("com.tencent.mm", "com.android.chrome"))))
+        assertFalse(base.sameVisualStateAs(base.copy(overlayForceHidden = true)))
+        assertFalse(base.sameVisualStateAs(base.copy(overlayHiddenByPackage = "com.android.settings")))
     }
 }

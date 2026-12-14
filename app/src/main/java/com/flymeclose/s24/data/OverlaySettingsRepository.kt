@@ -6,6 +6,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class DismissAction(val code: Int, val prefValue: String) {
+    REMOVE_TASK(0, "remove_task"),
+    MOVE_TO_BACK(1, "move_to_back"),
+    MINIMIZE_BUBBLE(2, "minimize_bubble");
+
+    companion object {
+        fun fromCode(code: Int): DismissAction =
+            entries.firstOrNull { it.code == code } ?: REMOVE_TASK
+
+        fun fromPrefValue(value: String?): DismissAction =
+            entries.firstOrNull { it.prefValue == value } ?: REMOVE_TASK
+    }
+}
+
 data class OverlaySettings(
     val freeformMarginDp: Int = DEFAULT_FREEFORM_MARGIN_DP,
     val edgeGestureMarginDp: Int = DEFAULT_EDGE_GESTURE_MARGIN_DP,
@@ -15,7 +29,10 @@ data class OverlaySettings(
     val guardDesiredEnabled: Boolean = false,
     val autoStartOnShizukuReady: Boolean = true,
     val recentFreeformPackage: String = "",
-    val notificationPermissionRequested: Boolean = false
+    val notificationPermissionRequested: Boolean = false,
+    val dismissAction: DismissAction = DismissAction.REMOVE_TASK,
+    val hapticFeedbackEnabled: Boolean = false,
+    val doubleTapToClose: Boolean = false
 ) {
     companion object {
         const val DEFAULT_FREEFORM_MARGIN_DP = 20
@@ -36,6 +53,9 @@ object OverlaySettingsRepository {
     private const val KEY_AUTO_START_SHIZUKU = "auto_start_on_shizuku_ready"
     private const val KEY_RECENT_FREEFORM_PACKAGE = "recent_freeform_package"
     private const val KEY_NOTIFICATION_PERM_REQUESTED = "notification_perm_requested"
+    private const val KEY_DISMISS_ACTION = "dismiss_action"
+    private const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
+    private const val KEY_DOUBLE_TAP_TO_CLOSE = "double_tap_to_close"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -69,7 +89,10 @@ object OverlaySettingsRepository {
                 guardDesiredEnabled = sp.getBoolean(KEY_GUARD_DESIRED_ENABLED, false),
                 autoStartOnShizukuReady = sp.getBoolean(KEY_AUTO_START_SHIZUKU, true),
                 recentFreeformPackage = sp.getString(KEY_RECENT_FREEFORM_PACKAGE, "")?.trim().orEmpty(),
-                notificationPermissionRequested = sp.getBoolean(KEY_NOTIFICATION_PERM_REQUESTED, false)
+                notificationPermissionRequested = sp.getBoolean(KEY_NOTIFICATION_PERM_REQUESTED, false),
+                dismissAction = DismissAction.fromPrefValue(sp.getString(KEY_DISMISS_ACTION, null)),
+                hapticFeedbackEnabled = sp.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, false),
+                doubleTapToClose = sp.getBoolean(KEY_DOUBLE_TAP_TO_CLOSE, false)
             )
         }
     }
@@ -199,6 +222,33 @@ object OverlaySettingsRepository {
             if (current.notificationPermissionRequested == requested) return
             _settings.value = current.copy(notificationPermissionRequested = requested)
             prefs?.edit()?.putBoolean(KEY_NOTIFICATION_PERM_REQUESTED, requested)?.apply()
+        }
+    }
+
+    fun setDismissAction(action: DismissAction) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.dismissAction == action) return
+            _settings.value = current.copy(dismissAction = action)
+            prefs?.edit()?.putString(KEY_DISMISS_ACTION, action.prefValue)?.apply()
+        }
+    }
+
+    fun setHapticFeedbackEnabled(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.hapticFeedbackEnabled == enabled) return
+            _settings.value = current.copy(hapticFeedbackEnabled = enabled)
+            prefs?.edit()?.putBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, enabled)?.apply()
+        }
+    }
+
+    fun setDoubleTapToClose(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.doubleTapToClose == enabled) return
+            _settings.value = current.copy(doubleTapToClose = enabled)
+            prefs?.edit()?.putBoolean(KEY_DOUBLE_TAP_TO_CLOSE, enabled)?.apply()
         }
     }
 }

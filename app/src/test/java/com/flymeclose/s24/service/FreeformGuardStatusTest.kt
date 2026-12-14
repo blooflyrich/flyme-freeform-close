@@ -1,8 +1,10 @@
 package com.flymeclose.s24.service
 
+import androidx.core.content.ContextCompat
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.overlay.MaskPauseReason
 import com.flymeclose.s24.shizuku.ServiceConnectionState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,7 +18,12 @@ class FreeformGuardStatusTest {
     }
 
     @Test
-    fun resolvesNotificationSummaryAcrossScreenConnectionAndPauseStates() {
+    fun registersScreenReceiverAsExportedSoSystemUiUserPresentIsDelivered() {
+        assertEquals(ContextCompat.RECEIVER_EXPORTED, FreeformGuardService.SCREEN_RECEIVER_FLAGS)
+    }
+
+    @Test
+    fun resolvesSummaryStateAcrossScreenConnectionAndPauseStates() {
         val idleInfo = FreeformWindowInfo(hasFreeform = false)
         val activeInfo = FreeformWindowInfo(
             hasFreeform = true,
@@ -26,77 +33,118 @@ class FreeformGuardStatusTest {
         )
         val multiInfo = activeInfo.copy(inScreenFreeformCount = 2)
         val imeInfo = activeInfo.copy(imeVisible = true)
+        val restrictedInfo = activeInfo.copy(
+            overlayForceHidden = true,
+            overlayHiddenByPackage = "com.android.settings"
+        )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.ScreenPaused,
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
                 pauseReason = MaskPauseReason.NONE,
                 screenPaused = true
-            ).contains("息屏/锁屏已暂停")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.ShizukuNotRunning,
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.SHIZUKU_NOT_RUNNING,
                 info = idleInfo,
                 pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
-            ).contains("Shizuku 未运行")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.Disconnected,
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.DISCONNECTED,
                 info = idleInfo,
                 pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
-            ).contains("等待重连")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.MultiFreeform(2),
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = multiInfo,
                 pauseReason = MaskPauseReason.MULTI_FREEFORM,
                 screenPaused = false
-            ).contains("多小窗共存 (2 个)")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.Whitelisted("com.tencent.mm"),
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
                 pauseReason = MaskPauseReason.WHITELISTED,
                 screenPaused = false
-            ).contains("白名单跳过 (com.tencent.mm)")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.SystemOverlayHidden("com.android.settings"),
+            FreeformGuardService.resolveGuardSummaryState(
+                connectionState = ServiceConnectionState.CONNECTED,
+                info = restrictedInfo,
+                pauseReason = MaskPauseReason.SYSTEM_OVERLAY_HIDDEN,
+                screenPaused = false
+            )
+        )
+
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.EdgeDocked("com.tencent.mm"),
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
                 pauseReason = MaskPauseReason.EDGE_DOCKED,
                 screenPaused = false
-            ).contains("贴边暂停")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.ImeAvoiding("com.tencent.mm"),
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = imeInfo,
                 pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
-            ).contains("键盘避让")
+            )
         )
 
-        assertTrue(
-            FreeformGuardService.resolveGuardSummary(
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.Active("com.tencent.mm"),
+            FreeformGuardService.resolveGuardSummaryState(
                 connectionState = ServiceConnectionState.CONNECTED,
                 info = activeInfo,
                 pauseReason = MaskPauseReason.NONE,
                 screenPaused = false
-            ).contains("已开启外部拦截 (com.tencent.mm)")
+            )
+        )
+
+        assertEquals(
+            FreeformGuardService.GuardSummaryState.Idle,
+            FreeformGuardService.resolveGuardSummaryState(
+                connectionState = ServiceConnectionState.CONNECTED,
+                info = idleInfo,
+                pauseReason = MaskPauseReason.NONE,
+                screenPaused = false
+            )
+        )
+
+        assertEquals(
+            FreeformGuardService.DisconnectedMaskState.BINDING,
+            FreeformGuardService.resolveDisconnectedMaskState(ServiceConnectionState.BINDING)
+        )
+        assertEquals(
+            FreeformGuardService.DisconnectedMaskState.PERMISSION_REQUIRED,
+            FreeformGuardService.resolveDisconnectedMaskState(ServiceConnectionState.PERMISSION_REQUIRED)
         )
     }
 

@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.flymeclose.s24.BuildConfig
+import com.flymeclose.s24.R
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.databinding.DialogAppWhitelistBinding
 import com.flymeclose.s24.databinding.ItemAppWhitelistBinding
@@ -84,7 +85,8 @@ object AppWhitelistDialog {
         var currentQuery = ""
 
         fun updateCountLabel() {
-            dialogBinding.tvWhitelistDialogCount.text = "已选 ${draftExcluded.size} 个应用（命中时自动跳过遮罩）"
+            dialogBinding.tvWhitelistDialogCount.text =
+                activity.getString(R.string.whitelist_count_fmt, draftExcluded.size)
         }
 
         lateinit var adapter: WhitelistAdapter
@@ -129,10 +131,10 @@ object AppWhitelistDialog {
         }
 
         val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("应用排除白名单")
+            .setTitle(R.string.whitelist_dialog_title)
             .setView(dialogBinding.root)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存") { _, _ ->
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .setPositiveButton(R.string.dialog_save) { _, _ ->
                 OverlaySettingsRepository.setExcludedPackages(draftExcluded)
             }
             .create()

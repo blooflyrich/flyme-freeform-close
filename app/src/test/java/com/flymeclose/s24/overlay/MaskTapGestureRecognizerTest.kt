@@ -78,4 +78,33 @@ class MaskTapGestureRecognizerTest {
         tracker.clear(taskId = 77)
         assertFalse(tracker.isInCooldown(taskId = 77, nowMs = 2100L))
     }
+
+    @Test
+    fun doubleTapGateRequiresSecondTapWithinTimeoutSlopAndSameTask() {
+        val gate = DoubleTapGate(doubleTapSlopPx = 80f, doubleTapTimeoutMs = 350L)
+
+        // Single-tap mode passes through immediately
+        assertTrue(gate.onCleanTap(taskId = 10, x = 100f, y = 200f, nowMs = 1000L, requireDoubleTap = false))
+
+        // First tap in double-tap mode only arms
+        assertFalse(gate.onCleanTap(taskId = 10, x = 100f, y = 200f, nowMs = 2000L, requireDoubleTap = true))
+        // Second tap within 350ms and 80px slop succeeds
+        assertTrue(gate.onCleanTap(taskId = 10, x = 130f, y = 240f, nowMs = 2200L, requireDoubleTap = true))
+
+        // After confirming, state is reset and needs 2 fresh taps
+        assertFalse(gate.onCleanTap(taskId = 10, x = 100f, y = 200f, nowMs = 3000L, requireDoubleTap = true))
+        // Timeout exceeded (>350ms) re-arms instead of confirming
+        assertFalse(gate.onCleanTap(taskId = 10, x = 100f, y = 200f, nowMs = 3351L, requireDoubleTap = true))
+        // Far distance (>80px) re-arms instead of confirming
+        assertFalse(gate.onCleanTap(taskId = 10, x = 300f, y = 200f, nowMs = 3450L, requireDoubleTap = true))
+        // Task switch re-arms instead of confirming
+        assertFalse(gate.onCleanTap(taskId = 11, x = 300f, y = 200f, nowMs = 3500L, requireDoubleTap = true))
+        // Valid 2nd tap on new task confirms
+        assertTrue(gate.onCleanTap(taskId = 11, x = 305f, y = 205f, nowMs = 3650L, requireDoubleTap = true))
+
+        // Explicit reset clears armed state
+        assertFalse(gate.onCleanTap(taskId = 12, x = 100f, y = 200f, nowMs = 4000L, requireDoubleTap = true))
+        gate.reset()
+        assertFalse(gate.onCleanTap(taskId = 12, x = 100f, y = 200f, nowMs = 4100L, requireDoubleTap = true))
+    }
 }

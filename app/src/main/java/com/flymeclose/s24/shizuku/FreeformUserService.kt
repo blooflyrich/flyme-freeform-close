@@ -21,6 +21,7 @@ class FreeformUserService : IFreeformService.Stub() {
     private val logBuffer = LogRingBuffer(capacity = 80)
     private val probeEngine = FreeformProbeEngine()
     private val imeProbe = ImeProbe()
+    private val overlayRestrictionProbe = OverlayRestrictionProbe()
     private val callbacks = RemoteCallbackList<IFreeformCallback>()
     private val executor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "FreeformProbeLoop").apply { isDaemon = true }
@@ -62,8 +63,12 @@ class FreeformUserService : IFreeformService.Stub() {
     @Volatile
     private var debouncedFuture: ScheduledFuture<*>? = null
     private var delayedRefreshFuture: ScheduledFuture<*>? = null
+    private var postMountOverlayFuture: ScheduledFuture<*>? = null
     private var pollFuture: ScheduledFuture<*>? = null
     private var imeFastTickCount: Int = 0
+    private var lastRestrictionState: OverlayRestrictionState = OverlayRestrictionState()
+    private var lastRestrictionProbeKey: String = ""
+    private var lastRestrictionProbeNs: Long = 0L
 
     init {
         runCatching {
@@ -101,8 +106,10 @@ class FreeformUserService : IFreeformService.Stub() {
         runCatching { pollFuture?.cancel(false) }
         runCatching { debouncedFuture?.cancel(false) }
         runCatching { delayedRefreshFuture?.cancel(false) }
+        runCatching { postMountOverlayFuture?.cancel(false) }
         taskStackBridge.unregister(::log)
         imeProbe.shutdown()
+        overlayRestrictionProbe.shutdown()
         callbacks.kill()
         executor.shutdownNow()
         exitProcess(0)
@@ -131,12 +138,16 @@ class FreeformUserService : IFreeformService.Stub() {
     }
 
     override fun closeTask(taskId: Int): Boolean {
+        return dismissTask(taskId, 0)
+    }
+
+    override fun dismissTask(taskId: Int, actionMode: Int): Boolean {
         if (destroyed) return false
         val startNs = System.nanoTime()
-        val ok = probeEngine.closeTask(taskId, ::log)
+        val ok = probeEngine.dismissTask(taskId, actionMode, ::log)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
-        log("closeTask($taskId) result=$ok in ${"%.1f".format(elapsedMs)}ms")
-        scheduleDelayedRefresh("postCloseTask", delayMs = 60L)
+        log("dismissTask($taskId, mode=$actionMode) result=$ok in ${"%.1f".format(elapsedMs)}ms")
+        scheduleDelayedRefresh("postDismissTask", delayMs = 60L)
         return ok
     }
 
@@ -160,6 +171,8 @@ class FreeformUserService : IFreeformService.Stub() {
                 debouncedFuture = null
                 delayedRefreshFuture?.cancel(false)
                 delayedRefreshFuture = null
+                postMountOverlayFuture?.cancel(false)
+                postMountOverlayFuture = null
                 taskStackRefreshPending.set(false)
                 scheduledPollIntervalMs = -1L
                 edgeDockWakeUntilNs = 0L
@@ -251,6 +264,16 @@ class FreeformUserService : IFreeformService.Stub() {
                 }
             }, delayMs, TimeUnit.MILLISECONDS)
         }
+    }
+
+    private fun schedulePostMountOverlayCheck() {
+        if (destroyed || pollingPaused) return
+        postMountOverlayFuture?.cancel(false)
+        postMountOverlayFuture = executor.schedule({
+            if (!destroyed && !pollingPaused) {
+                refreshStateInternal(forceBroadcast = false, reason = "postMountOverlayCheck")
+            }
+        }, POST_MOUNT_OVERLAY_CHECK_DELAY_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun scheduleNextPoll() {
@@ -374,6 +397,43 @@ class FreeformUserService : IFreeformService.Stub() {
         }
 
         val previous = lastSnapshot
+        val wasActive = previous.hasFreeform
+        val wasEdgeDocked = lastIsEdgeDocked
+        val nowNs = System.nanoTime()
+        val restriction = if (snap != null && !isEdgeDocked) {
+            val bgKey = "${snap.taskId}|${selection.topBackgroundPackage}|${selection.visibleBackgroundPackages.joinToString(",")}"
+            val prevKey = lastRestrictionProbeKey
+            val shouldProbeRestriction =
+                bgKey != prevKey ||
+                    reason == "postMountOverlayCheck" ||
+                    reason == "queryCurrentState" ||
+                    reason == "resume" ||
+                    (reason.startsWith("TaskStackListener") &&
+                        nowNs - lastRestrictionProbeNs >= RESTRICTION_PROBE_MIN_INTERVAL_NS)
+            val resolved = if (shouldProbeRestriction) {
+                overlayRestrictionProbe.probe(::log).also {
+                    lastRestrictionState = it
+                    lastRestrictionProbeKey = bgKey
+                    lastRestrictionProbeNs = nowNs
+                }
+            } else {
+                lastRestrictionState
+            }
+            if ((!wasActive || wasEdgeDocked || bgKey != prevKey) &&
+                reason != "postMountOverlayCheck"
+            ) {
+                schedulePostMountOverlayCheck()
+            }
+            resolved
+        } else {
+            postMountOverlayFuture?.cancel(false)
+            postMountOverlayFuture = null
+            lastRestrictionState = OverlayRestrictionState()
+            lastRestrictionProbeKey = ""
+            lastRestrictionProbeNs = 0L
+            OverlayRestrictionState()
+        }
+
         val snapshotTimestampMs = nextSnapshotTimestampMs(
             nowMs = System.currentTimeMillis(),
             previousTimestampMs = previous.timestampMs,
@@ -402,7 +462,11 @@ class FreeformUserService : IFreeformService.Stub() {
                 inScreenFreeformCount = selection.inScreenCount,
                 inScreenFreeformPackages = selection.inScreenFreeforms
                     .map { it.packageName }
-                    .filter { it.isNotBlank() }
+                    .filter { it.isNotBlank() },
+                overlayForceHidden = restriction.restricted,
+                overlayHiddenByPackage = restriction.hidingPackage.ifBlank {
+                    if (restriction.restricted) selection.topBackgroundPackage else ""
+                }
             )
         } else {
             FreeformWindowInfo(
@@ -412,8 +476,6 @@ class FreeformUserService : IFreeformService.Stub() {
             )
         }
 
-        val wasActive = previous.hasFreeform
-        val wasEdgeDocked = lastIsEdgeDocked
         val geometryChanged = !info.sameOverlayGeometryAs(previous)
         val visualChanged = geometryChanged || !info.sameVisualStateAs(previous)
         val shouldBroadcast = forceBroadcast || if (logStreamingEnabled) visualChanged else geometryChanged
@@ -421,7 +483,6 @@ class FreeformUserService : IFreeformService.Stub() {
         lastSnapshot = info
         lastIsEdgeDocked = isEdgeDocked
 
-        val nowNs = System.nanoTime()
         if (!info.hasFreeform || !isEdgeDocked) {
             edgeDockWakeUntilNs = 0L
         } else if (shouldTriggerEdgeDockWake(
@@ -523,6 +584,8 @@ class FreeformUserService : IFreeformService.Stub() {
         private const val IME_FULL_REFRESH_MODULO = 5
         private const val TASK_STACK_DEBOUNCE_ACTIVE_MS = 45L
         private const val TASK_STACK_DEBOUNCE_IDLE_MS = 80L
+        private const val POST_MOUNT_OVERLAY_CHECK_DELAY_MS = 220L
+        private const val RESTRICTION_PROBE_MIN_INTERVAL_NS = 400_000_000L
 
         internal fun computeNextPollIntervalMs(
             hasFreeform: Boolean,

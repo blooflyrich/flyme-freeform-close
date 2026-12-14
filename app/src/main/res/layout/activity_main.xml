@@ -30,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/phase2_banner_title"
+                    android:text="@string/main_banner_title"
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:alpha="0.8"
-                    android:text="@string/phase2_banner_desc"
+                    android:text="@string/main_banner_desc"
                     android:textAppearance="?attr/textAppearanceBodySmall" />
 
                 <!-- Master Switch -->
@@ -60,7 +60,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="服务总开关（外部点击拦截）"
+                            android:text="@string/master_switch_title"
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textStyle="bold" />
 
@@ -69,7 +69,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="服务未运行 (零占用)"
+                            android:text="@string/mask_status_service_stopped"
                             android:textAppearance="?attr/textAppearanceBodySmall" />
                     </LinearLayout>
 
@@ -89,7 +89,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="探针服务："
+                        android:text="@string/probe_service_label"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textStyle="bold" />
 
@@ -97,11 +97,72 @@
                         android:id="@+id/tvServiceState"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
-                        android:text="未连接"
+                        android:text="@string/probe_state_disconnected"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenFaq"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="36dp"
+                        android:text="@string/btn_open_faq" />
                 </LinearLayout>
+
+                <!-- Restricted System Window Banner -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/layoutRestrictedNotice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:visibility="gone"
+                    app:cardBackgroundColor="?attr/colorSecondaryContainer"
+                    app:cardCornerRadius="12dp"
+                    app:strokeColor="@color/status_warn"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/restricted_notice_title"
+                                android:textAppearance="?attr/textAppearanceLabelLarge"
+                                android:textColor="@color/status_warn"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvRestrictedNoticeDesc"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/restricted_notice_desc"
+                                android:textAppearance="?attr/textAppearanceBodySmall" />
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRestrictedFaq"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/btn_restricted_faq" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -137,7 +198,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="运行权限（免 Root / 免无障碍）"
+                            android:text="@string/permissions_title"
                             android:textAppearance="?attr/textAppearanceTitleMedium"
                             android:textStyle="bold" />
 
@@ -146,7 +207,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="检测中..."
+                            android:text="@string/perm_checking"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -155,7 +216,7 @@
                         android:id="@+id/tvPermissionsToggle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="收起 ▴"
+                        android:text="@string/perm_toggle_collapse"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -184,14 +245,14 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Shizuku 授权 (UID 2000)"
+                                android:text="@string/perm_shizuku_title"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/tvShizukuPerm"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="检测中..."
+                                android:text="@string/perm_checking"
                                 android:textAppearance="?attr/textAppearanceBodySmall" />
                         </LinearLayout>
 
@@ -200,7 +261,7 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="授权" />
+                            android:text="@string/perm_btn_grant" />
                     </LinearLayout>
 
                     <!-- Overlay -->
@@ -221,14 +282,14 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="悬浮窗权限 (SYSTEM_ALERT_WINDOW)"
+                                android:text="@string/perm_overlay_title"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/tvOverlayPerm"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="检测中..."
+                                android:text="@string/perm_checking"
                                 android:textAppearance="?attr/textAppearanceBodySmall" />
                         </LinearLayout>
 
@@ -237,7 +298,7 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="去开启" />
+                            android:text="@string/perm_btn_open_settings" />
                     </LinearLayout>
 
                     <!-- Notification -->
@@ -258,14 +319,14 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="通知权限 (前台保活状态栏)"
+                                android:text="@string/perm_notification_title"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/tvNotificationPerm"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="检测中..."
+                                android:text="@string/perm_checking"
                                 android:textAppearance="?attr/textAppearanceBodySmall" />
                         </LinearLayout>
 
@@ -274,7 +335,7 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="授权" />
+                            android:text="@string/perm_btn_grant" />
                     </LinearLayout>
 
                     <!-- Battery -->
@@ -295,14 +356,14 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="电池优化白名单"
+                                android:text="@string/perm_battery_title"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/tvBatteryPerm"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="检测中..."
+                                android:text="@string/perm_checking"
                                 android:textAppearance="?attr/textAppearanceBodySmall" />
                         </LinearLayout>
 
@@ -311,7 +372,7 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="加入白名单" />
+                            android:text="@string/perm_btn_whitelist" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
@@ -334,15 +395,54 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="常用配置"
+                    android:text="@string/common_settings_title"
                     android:textAppearance="?attr/textAppearanceTitleMedium"
                     android:textStyle="bold" />
 
-                <!-- Multi-Freeform Auto-Pause -->
+                <!-- Outside-Tap Dismiss Action -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/setting_dismiss_action_title"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvDismissActionSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.75"
+                            android:text="@string/dismiss_action_remove_title"
+                            android:textAppearance="?attr/textAppearanceBodySmall" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelectDismissAction"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/setting_dismiss_action_btn" />
+                </LinearLayout>
+
+                <!-- Double-Tap Outside to Close -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -356,7 +456,77 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="多小窗共存时自动暂停拦截"
+                            android:text="@string/setting_double_tap_title"
+                            android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.75"
+                            android:text="@string/setting_double_tap_desc"
+                            android:textAppearance="?attr/textAppearanceBodySmall" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchDoubleTapClose"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <!-- Haptic Feedback -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/setting_haptic_title"
+                            android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:alpha="0.75"
+                            android:text="@string/setting_haptic_desc"
+                            android:textAppearance="?attr/textAppearanceBodySmall" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchHapticFeedback"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <!-- Multi-Freeform Auto-Pause -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/setting_multi_freeform_title"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textStyle="bold" />
 
@@ -364,7 +534,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:alpha="0.75"
-                            android:text="屏内同时存在 2 个及以上可见小窗时自动撤罩，防止点第二个小窗误关顶层窗口"
+                            android:text="@string/setting_multi_freeform_desc"
                             android:textAppearance="?attr/textAppearanceBodySmall" />
                     </LinearLayout>
 
@@ -392,14 +562,14 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Shizuku 就绪后自动恢复守护"
+                            android:text="@string/setting_auto_start_title"
                             android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:alpha="0.75"
-                            android:text="记住总开关偏好，当 Shizuku 启动或重新授权时自动恢复拦截"
+                            android:text="@string/setting_auto_start_desc"
                             android:textAppearance="?attr/textAppearanceBodySmall" />
                     </LinearLayout>
 
@@ -427,7 +597,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="应用排除白名单"
+                            android:text="@string/setting_whitelist_title"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textStyle="bold" />
 
@@ -436,7 +606,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:alpha="0.75"
-                            android:text="未排除任何应用"
+                            android:text="@string/whitelist_summary_empty"
                             android:textAppearance="?attr/textAppearanceBodySmall" />
                     </LinearLayout>
 
@@ -445,7 +615,7 @@
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="管理白名单" />
+                        android:text="@string/setting_whitelist_manage" />
                 </LinearLayout>
 
                 <!-- Quick Exclude Recent Freeform App -->
@@ -464,7 +634,7 @@
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:alpha="0.8"
-                        android:text="最近小窗：暂无记录"
+                        android:text="@string/recent_freeform_empty"
                         android:textAppearance="?attr/textAppearanceBodySmall" />
 
                     <com.google.android.material.button.MaterialButton
@@ -473,7 +643,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:enabled="false"
-                        android:text="一键排除" />
+                        android:text="@string/btn_quick_exclude" />
                 </LinearLayout>
 
                 <!-- Freeform Safety Margin Slider -->
@@ -488,14 +658,13 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="小窗外扩安全边距（保留边角缩放热区）"
+                        android:text="@string/setting_freeform_margin_title"
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <TextView
                         android:id="@+id/tvFreeformMarginValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="20 dp"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -521,14 +690,13 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="屏幕侧边手势避让宽度（防挡返回/OHO+）"
+                        android:text="@string/setting_edge_margin_title"
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <TextView
                         android:id="@+id/tvEdgeMarginValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="24 dp"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -575,7 +743,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="开发者诊断"
+                            android:text="@string/dev_diag_title"
                             android:textAppearance="?attr/textAppearanceTitleMedium"
                             android:textStyle="bold" />
 
@@ -583,7 +751,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:alpha="0.75"
-                            android:text="服务绑定、红罩调试、任务树抓取与日志终端"
+                            android:text="@string/dev_diag_subtitle"
                             android:textAppearance="?attr/textAppearanceBodySmall" />
                     </LinearLayout>
 
@@ -591,7 +759,7 @@
                         android:id="@+id/tvDevDiagnosticsToggle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="展开 ▾"
+                        android:text="@string/perm_toggle_expand"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -616,7 +784,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
-                            android:text="绑定/重连服务" />
+                            android:text="@string/btn_bind_service" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnRefreshNow"
@@ -624,7 +792,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="立即刷新探针" />
+                            android:text="@string/btn_refresh_now" />
                     </LinearLayout>
 
                     <!-- Debug Red Overlay Switch -->
@@ -645,14 +813,14 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="调试可视化开关（半透明红色遮罩）"
+                                android:text="@string/setting_debug_red_title"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.75"
-                                android:text="开启后将 4 条遮罩染红 (#33FF0000)，核对边距与避让"
+                                android:text="@string/setting_debug_red_desc"
                                 android:textAppearance="?attr/textAppearanceBodySmall" />
                         </LinearLayout>
 
@@ -673,7 +841,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="实时三星小窗状态"
+                            android:text="@string/diag_live_window_title"
                             android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textStyle="bold" />
 
@@ -681,7 +849,7 @@
                             android:id="@+id/tvFreeformBadge"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="未检测到小窗"
+                            android:text="@string/badge_no_freeform"
                             android:textAppearance="?attr/textAppearanceLabelLarge"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -693,7 +861,7 @@
                         android:layout_marginTop="8dp"
                         android:fontFamily="monospace"
                         android:lineSpacingExtra="3dp"
-                        android:text="taskId: -\npackageName: -\nbounds: -\nrootBounds: -\nIME: -"
+                        android:text="@string/diag_placeholder"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textIsSelectable="true" />
 
@@ -704,7 +872,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:enabled="false"
-                        android:text="手动测试关闭当前小窗" />
+                        android:text="@string/btn_test_dismiss" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnDumpAllTasks"
@@ -712,7 +880,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="抓取全量任务树并复制 (排查兼容性)" />
+                        android:text="@string/btn_dump_tasks" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -725,7 +893,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="实时运行日志 (最近 30 条)"
+                            android:text="@string/logs_title"
                             android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textStyle="bold" />
 
@@ -734,14 +902,14 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="复制" />
+                            android:text="@string/btn_copy" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnClearLogs"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="清空" />
+                            android:text="@string/btn_clear" />
                     </LinearLayout>
 
                     <TextView
@@ -753,7 +921,7 @@
                         android:fontFamily="monospace"
                         android:minHeight="180dp"
                         android:padding="10dp"
-                        android:text="等待连接 Shizuku UserService..."
+                        android:text="@string/logs_waiting"
                         android:textColor="@color/log_fg"
                         android:textIsSelectable="true"
                         android:textSize="11sp" />

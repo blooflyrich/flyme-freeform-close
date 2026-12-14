@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flyme小窗外点关闭 (S24U)</string>
+    <string name="main_banner_title">三星小窗外点关闭 · 运行控制台</string>
+    <string name="main_banner_desc">免 Root / 免无障碍，基于 Shizuku (UID 2000) + 四边透明遮罩，实现点击小窗外部空白处拦截穿透并秒关小窗。</string>
+    <string name="tile_label">小窗外点关闭</string>
+    <string name="tile_subtitle_running">运行中</string>
+    <string name="tile_subtitle_stopped">已关闭</string>
+    <string name="notif_channel_name">小窗外部点击拦截服务</string>
+    <string name="notif_channel_desc">维持 Shizuku 小窗监听与外部点击关闭遮罩调度</string>
+    <string name="notif_action_stop">停止服务</string>
+
+    <!-- 主界面卡片 1：状态与总开关 -->
+    <string name="master_switch_title">服务总开关（外部点击拦截）</string>
+    <string name="probe_service_label">探针服务：</string>
+    <string name="probe_state_disconnected">未连接</string>
+    <string name="probe_state_connected">已连接 (UserService 运行中)</string>
+    <string name="probe_state_binding">正在绑定 UserService...</string>
+    <string name="probe_state_authorized_unbound">已授权，未绑定</string>
+    <string name="probe_state_perm_required">等待 Shizuku 授权</string>
+    <string name="probe_state_shizuku_not_running">Shizuku 未启动</string>
+    <string name="btn_open_faq">使用说明与 FAQ</string>
+    <string name="restricted_notice_title">当前处于受保护页面 · 系统已暂时隐藏遮罩</string>
+    <string name="restricted_notice_desc_pkg">底层界面（%1$s）启用了系统安全防遮罩保护，外点遮罩已被系统强制隐藏；离开该界面后将自动恢复。</string>
+    <string name="restricted_notice_desc">底层安全窗口启用了系统防遮罩保护，外点遮罩已被系统强制隐藏；离开该界面后将自动恢复。</string>
+    <string name="btn_restricted_faq">查看原因</string>
+
+    <!-- 主界面卡片 2：权限状态 -->
+    <string name="permissions_title">运行权限（免 Root / 免无障碍）</string>
+    <string name="perm_checking">检测中...</string>
+    <string name="perm_toggle_collapse">收起 ▴</string>
+    <string name="perm_toggle_expand">展开 ▾</string>
+    <string name="perm_summary_all_ready">全部就绪 (4/4)</string>
+    <string name="perm_summary_missing">待处理 (%1$d 项)</string>
+    <string name="perm_shizuku_title">Shizuku 授权 (UID 2000)</string>
+    <string name="perm_shizuku_granted">已授权 (UID 2000 就绪)</string>
+    <string name="perm_shizuku_denied">未授权 — 点击右侧按钮弹窗授权</string>
+    <string name="perm_shizuku_not_running">Shizuku 未运行 — 点击右侧按钮打开 Shizuku 启动</string>
+    <string name="perm_btn_granted">已授予</string>
+    <string name="perm_btn_grant">授权</string>
+    <string name="perm_btn_open_shizuku">打开 Shizuku</string>
+    <string name="perm_overlay_title">悬浮窗权限 (SYSTEM_ALERT_WINDOW)</string>
+    <string name="perm_overlay_granted">已授予</string>
+    <string name="perm_overlay_missing">未授予 (四边遮罩必需)</string>
+    <string name="perm_btn_open_settings">去开启</string>
+    <string name="perm_notification_title">通知权限 (前台保活状态栏)</string>
+    <string name="perm_notification_granted">已授予</string>
+    <string name="perm_notification_missing">未授予 (前台服务通知需要)</string>
+    <string name="perm_btn_go_settings">去设置</string>
+    <string name="perm_battery_title">电池优化白名单</string>
+    <string name="perm_battery_granted">已加入白名单</string>
+    <string name="perm_battery_missing">未加入 (建议开启防杀)</string>
+    <string name="perm_btn_whitelist">加入白名单</string>
+
+    <!-- 主界面卡片 3：常用配置 -->
+    <string name="common_settings_title">常用配置</string>
+    <string name="setting_dismiss_action_title">点击外部默认动作</string>
+    <string name="setting_dismiss_action_btn">选择</string>
+    <string name="dismiss_action_dialog_title">选择点击外部动作</string>
+    <string name="dismiss_action_remove_title">彻底关闭小窗 (removeTask)</string>
+    <string name="dismiss_action_remove_desc">直接关闭并移除小窗任务，还原 Flyme 外点即关体验。</string>
+    <string name="dismiss_action_back_title">退至后台 (moveTaskToBack)</string>
+    <string name="dismiss_action_back_desc">将小窗压回当前页面后方，保留任务现场与最近任务记录。</string>
+    <string name="dismiss_action_minimize_title">收起为悬浮图标 (minimizeTaskById)</string>
+    <string name="dismiss_action_minimize_desc">折叠为三星原生贴边/悬浮气泡图标，需要时可随时点开。</string>
+    <string name="setting_double_tap_title">双击外部再执行（防误触）</string>
+    <string name="setting_double_tap_desc">开启后需在小窗外部快速连续轻点两下才触发关闭/收起，防止单次误触。</string>
+    <string name="setting_haptic_title">外点触发轻震反馈</string>
+    <string name="setting_haptic_desc">点击外部成功触发关闭或收起时播放一次轻触震动。</string>
+    <string name="setting_multi_freeform_title">多小窗共存时自动暂停拦截</string>
+    <string name="setting_multi_freeform_desc">屏内同时存在 2 个及以上可见小窗时自动撤罩，防止点第二个小窗误关顶层窗口</string>
+    <string name="setting_auto_start_title">Shizuku 就绪后自动恢复守护</string>
+    <string name="setting_auto_start_desc">记住总开关偏好，当 Shizuku 启动或重新授权时自动恢复拦截</string>
+    <string name="setting_whitelist_title">应用排除白名单</string>
+    <string name="setting_whitelist_manage">管理白名单</string>
+    <string name="whitelist_summary_empty">未排除任何应用（全部小窗启用外点关闭）</string>
+    <string name="whitelist_summary_some_few">已排除：%1$s（共 %2$d 个）</string>
+    <string name="whitelist_summary_some_many">已排除：%1$s 等 %2$d 个应用</string>
+    <string name="list_separator">、</string>
+    <string name="whitelist_count_default">已选 0 个应用</string>
+    <string name="recent_freeform_empty">最近小窗：暂无记录</string>
+    <string name="recent_freeform_fmt">最近小窗：%1$s (%2$s)</string>
+    <string name="btn_quick_exclude">一键排除</string>
+    <string name="btn_quick_remove_exclude">移出白名单</string>
+    <string name="setting_freeform_margin_title">小窗外扩安全边距（保留边角缩放热区）</string>
+    <string name="setting_edge_margin_title">屏幕侧边手势避让宽度（防挡返回/OHO+）</string>
+    <string name="value_dp_fmt">%1$d dp</string>
+
+    <!-- 主界面卡片 4：开发者诊断 -->
+    <string name="dev_diag_title">开发者诊断</string>
+    <string name="dev_diag_subtitle">服务绑定、红罩调试、任务树抓取与日志终端</string>
+    <string name="btn_bind_service">绑定/重连服务</string>
+    <string name="btn_refresh_now">立即刷新探针</string>
+    <string name="setting_debug_red_title">调试可视化开关（半透明红色遮罩）</string>
+    <string name="setting_debug_red_desc">开启后将 4 条遮罩染红 (#33FF0000)，核对边距与避让</string>
+    <string name="diag_live_window_title">实时三星小窗状态</string>
+    <string name="badge_no_freeform">未检测到小窗</string>
+    <string name="badge_whitelisted">白名单跳过</string>
+    <string name="badge_multi_freeform">多小窗暂停 (%1$d)</string>
+    <string name="badge_edge_docked">贴边暂停</string>
+    <string name="badge_system_restricted">系统安全受限</string>
+    <string name="badge_active_freeform">活跃小窗</string>
+    <string name="diag_placeholder">taskId: -\npackageName: -\nbounds: -\nrootBounds: -\nIME: -</string>
+    <string name="diag_details_active_fmt">遮罩状态: %1$s\n屏内小窗数: %2$d (%3$s)\n系统受限隐藏: %4$s\ntaskId: %5$d  (mode=%6$d, display=%7$d, focused=%8$b)\npackageName: %9$s\nactivity: %10$s\nbounds (winCfg): [%11$d, %12$d, %13$d, %14$d]  (%15$dx%16$d px)\nrootBounds: [%17$d, %18$d, %19$d, %20$d]  (%21$dx%22$d px)\nappBounds: [%23$d, %24$d, %25$d, %26$d]\nIME: visible=%27$b, height=%28$dpx, bounds=%29$s (%30$s)\nprobeApi: %31$s</string>
+    <string name="diag_details_idle_fmt">遮罩状态: %1$s\n屏内小窗数: 0\n系统受限隐藏: false\ntaskId: -\npackageName: - (开启服务总开关后，切出到任意界面打开三星弹出视图测试)\nbounds (winCfg): -\nrootBounds: -\nIME: -\nprobeApi: %2$s</string>
+    <string name="diag_restricted_true_pkg">true (%1$s)</string>
+    <string name="btn_test_dismiss">手动测试当前外点动作</string>
+    <string name="btn_dump_tasks">抓取全量任务树并复制 (排查兼容性)</string>
+    <string name="logs_title">实时运行日志 (最近 30 条)</string>
+    <string name="btn_copy">复制</string>
+    <string name="btn_clear">清空</string>
+    <string name="logs_empty">暂无日志</string>
+    <string name="logs_waiting">等待连接 Shizuku UserService...</string>
+
+    <!-- Toast 提示与弹窗 -->
+    <string name="toast_start_shizuku_first">请先启动 Shizuku 服务</string>
+    <string name="toast_grant_shizuku_first">请先启动并授权 Shizuku</string>
+    <string name="toast_grant_overlay_first">请先授予悬浮窗权限 (SYSTEM_ALERT_WINDOW)</string>
+    <string name="toast_userservice_disconnected">UserService 未连接</string>
+    <string name="toast_refreshed_task">已刷新: taskId=%1$d</string>
+    <string name="toast_refreshed_none">已刷新: 当前无小窗</string>
+    <string name="toast_whitelist_added">已将 %1$s 加入白名单</string>
+    <string name="toast_whitelist_removed">已将 %1$s 移出白名单</string>
+    <string name="toast_open_shizuku_failed">无法打开 Shizuku：%1$s</string>
+    <string name="toast_shizuku_not_installed">未检测到 Shizuku App，请先安装 Shizuku</string>
+    <string name="toast_no_active_freeform">当前未检测到活跃小窗</string>
+    <string name="toast_dismiss_ok">已执行小窗动作 taskId=%1$d (%2$dms)</string>
+    <string name="toast_dismiss_failed">执行失败 taskId=%1$d，请查看下方日志</string>
+    <string name="toast_dump_copied">全量任务诊断已写入日志并复制到剪贴板</string>
+    <string name="toast_logs_copied">日志已复制到剪贴板</string>
+
+    <!-- 白名单弹窗 -->
+    <string name="whitelist_dialog_title">应用排除白名单</string>
+    <string name="whitelist_search_hint">搜索应用名称或包名</string>
+    <string name="whitelist_count_fmt">已选 %1$d 个应用（命中时自动跳过遮罩）</string>
+    <string name="whitelist_clear">清空</string>
+    <string name="whitelist_empty_search">未找到匹配的应用</string>
+    <string name="dialog_cancel">取消</string>
+    <string name="dialog_save">保存</string>
+    <string name="dialog_close">关闭</string>
+
+    <!-- 常见问题 FAQ 弹窗 -->
+    <string name="faq_dialog_title">使用说明与常见问题 (FAQ)</string>
+    <string name="faq_q1_title">1. 为什么在系统设置、权限弹窗或银行页面上外点失效？</string>
+    <string name="faq_q1_body">Android 系统设置（com.android.settings）、权限授权窗及部分金融类应用启用了 HIDE_NON_SYSTEM_OVERLAY_WINDOWS 安全标记，系统会强制隐藏所有第三方悬浮窗（mIsForceHiddenNonSystemOverlayWindow=true）。本应用会自动感知这一状态并提示「系统受限」，离开受保护界面后立即自动恢复。</string>
+    <string name="faq_q2_title">2. 三种点击外部动作有什么区别？</string>
+    <string name="faq_q2_body">• 彻底关闭小窗 (removeTask)：直接移除小窗任务，最贴近 Flyme 原生体验。\n• 退至后台 (moveTaskToBack)：把小窗压入后台但保留页面状态与最近任务记录。\n• 收起为悬浮图标 (minimizeTaskById)：收起为三星原生悬浮球图标，方便随时点回。</string>
+    <string name="faq_q3_title">3. 如何隐藏通知栏常驻通知？</string>
+    <string name="faq_q3_body">Android 13–16 下可直接长按本应用的常驻通知 → 设置 → 关闭该通知类别（或关闭通知权限），前台保活服务仍可正常保持后台运行优先级且不会闪退。</string>
+    <string name="faq_q4_title">4. 为什么状态栏、底部手势条、侧边与小窗边角不会触发关闭？</string>
+    <string name="faq_q4_body">四边遮罩通过 WindowInsets 自动避让顶部状态栏与底部导航/手势条，同时留出侧滑返回 / OHO+ 边缘避让宽度及小窗外扩安全边距，保证系统手势与边角拖拽缩放不受影响。</string>
+    <string name="faq_q5_title">5. 贴边暂存、软键盘和多小窗共存如何处理？</string>
+    <string name="faq_q5_body">小窗贴边收起时自动暂停；弹出停靠软键盘时自动收缩底边遮罩，悬浮键盘时自动整组隐藏；屏内同时存在 2 个及以上可见小窗时默认自动暂停拦截以防误关顶层小窗。</string>
+    <string name="faq_q6_title">6. 三星 DeX 模式或外接显示器支持吗？</string>
+    <string name="faq_q6_body">当前小窗探测与四边遮罩刻意限定在手机内置主屏（Display #0）。在三星 DeX / 外接屏桌面模式下所有窗口均为自由窗口模式，隔离非主屏可防止使用 DeX 时误触发主屏遮罩关闭。</string>
+
+    <!-- 通知栏与守护状态摘要 -->
+    <string name="guard_summary_screen_paused">息屏/锁屏已暂停</string>
+    <string name="guard_summary_shizuku_not_running">已暂停 · Shizuku 未运行</string>
+    <string name="guard_summary_perm_required">已暂停 · 等待 Shizuku 授权</string>
+    <string name="guard_summary_binding">连接中 · 正在绑定 Shizuku 服务</string>
+    <string name="guard_summary_disconnected">已断开 · 正在等待重连</string>
+    <string name="guard_summary_multi_freeform">多小窗共存 (%1$d 个) · 已自动暂停</string>
+    <string name="guard_summary_whitelisted">白名单跳过 (%1$s) · 已暂停拦截</string>
+    <string name="guard_summary_system_hidden_pkg">受保护窗口 (%1$s) · 系统已强制隐藏遮罩</string>
+    <string name="guard_summary_system_hidden">受保护系统页面 · 系统已强制隐藏遮罩</string>
+    <string name="guard_summary_edge_docked">已识别小窗 (%1$s) · 贴边暂停</string>
+    <string name="guard_summary_ime">已识别小窗 (%1$s) · 键盘避让</string>
+    <string name="guard_summary_active">监控中 · 已开启外部拦截 (%1$s)</string>
+    <string name="guard_summary_idle">监控中 · 当前无小窗</string>
+
+    <!-- 遮罩状态文案 -->
+    <string name="mask_status_service_stopped">服务未运行 (零占用)</string>
+    <string name="mask_status_removed">已移除 (零占用)</string>
+    <string name="mask_status_no_overlay_perm">已暂停 (缺少悬浮窗权限)</string>
+    <string name="mask_status_stopped_no_overlay_perm">已停止 (缺少悬浮窗权限)</string>
+    <string name="mask_status_no_freeform">已移除 (当前无小窗 · 零占用)</string>
+    <string name="mask_status_cooldown">已关闭冷却中 (taskId=%1$d)</string>
+    <string name="mask_status_multi_freeform">已暂停 (多小窗共存 · %1$d 个)</string>
+    <string name="mask_status_whitelisted">已暂停 (白名单跳过 · %1$s)</string>
+    <string name="mask_status_edge_docked">已暂停 (小窗贴边)</string>
+    <string name="mask_status_ime_hidden">已暂停 (避让软键盘)</string>
+    <string name="mask_status_system_restricted_pkg">系统受限隐藏 (%1$s · 离开该界面后自动恢复)</string>
+    <string name="mask_status_system_restricted">系统受限隐藏 (底层安全页面 · 离开后自动恢复)</string>
+    <string name="mask_status_no_usable_area">已移除 (无可用遮罩区域)</string>
+    <string name="mask_status_active_ime_clipped">已激活 (%1$d 条 · 键盘避让中)</string>
+    <string name="mask_status_active">已激活 (%1$d 条 · taskId=%2$d)</string>
+    <string name="mask_status_dismissing">已移除 (外点操作执行中)</string>
+    <string name="mask_status_screen_off">息屏已暂停 (零占用)</string>
+    <string name="mask_status_locked">锁屏已暂停 (待解锁恢复)</string>
+    <string name="mask_status_rotating">屏幕方向切换中...</string>
+    <string name="mask_status_shizuku_not_running">已暂停 (Shizuku 未运行)</string>
+    <string name="mask_status_perm_required">已暂停 (等待 Shizuku 授权)</string>
+    <string name="mask_status_binding">连接中 (正在绑定 UserService)</string>
+    <string name="mask_status_disconnected">已断开 (正在等待重连)</string>
+    <string name="mask_status_monitoring">监控中</string>
+</resources>

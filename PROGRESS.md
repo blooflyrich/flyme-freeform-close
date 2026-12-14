@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（`v1.4.0` 已实现并完成构建与实机验收，待按需提交 Commit / Tag）
-- **当前版本**：`v1.4.0`（`versionCode = 9`，`versionName = "1.4.0"`）
+- **Git 分支与版本**：`main`（`v1.5.0` 已提交并发布 Tag `v1.5.0`，已推送至 GitHub 触发 Release 构建）
+- **当前版本**：`v1.5.0`（`versionCode = 10`，`versionName = "1.5.0"`）
 - **更新时间**：`2026-12-14`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,491,025` 字节 / 约 `2.38 MB`）
-- **验证状态**：11 个单测套件共 42 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.4.0 (versionCode=9)` 并完成实机验收**。
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,596,565` 字节 / 约 `2.48 MB`）
+- **验证状态**：13 个单测套件共 48 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.5.0 (versionCode=10)` 并完成全量实机验收**。
 
 ---
 
@@ -20,11 +20,33 @@
 | `v1.2.1` | 随 `v1.2.2` 合并提交 | CyIME / 第三方输入法精确高度解析（`mGivenVisibleInsets` / `mGivenContentInsets` / `touchable region`）、`window displays` Display #0 `mImeControlTarget`（`requestedVisibleTypes`）与 `InsetsSource type=ime` 快速收起感知、键盘收起后 `220ms` 窗口边界复检。 |
 | `v1.2.2` | `1c1e85c`（已提交） | 8 项深度性能优化全量落地 + Android 16 单窗模式实机安全审计与自动回退 + `ShizukuFreeformClient` `BINDING` 卡死修复 + 贴边拉回 `65ms` 唤醒突发轮询与收窄优化 + 亮屏 `resume` 强制补推修复。 |
 | `v1.3.0` | `68f7c28`（已提交，Tag `v1.3.0`） | Release 固定签名框架 + `ci.yml` PR 门禁 + Tag/`versionName` 校验；`UserService` 断连退避重连 + 通知栏联动 + 关闭失败恢复 + 解锁恢复 + 旋转防错位 + 跨线程安全 + 清理单窗死代码 + 抽离手势识别器与 9 项新单测 + 抗压缩路线图 [ROADMAP.md](ROADMAP.md)。 |
-| `v1.4.0` | 本地已验收（待提交） | 应用排除白名单（`<queries>` + 搜索勾选弹窗 + 一键排除最近小窗）、默认开启的多小窗共存自动暂停、状态栏/导航栏/手势条避让、分屏 `fallbackScreenW` 补全、`ImeProbe` Path 3 缓存 TTL 与打字静止期降频、主界面分层重构与 Shizuku/通知/自动恢复权限引导修复。 |
+| `v1.4.0` | `9538328`（已提交，Tag `v1.4.0`） | 应用排除白名单（`<queries>` + 搜索勾选弹窗 + 一键排除最近小窗）、默认开启的多小窗共存自动暂停、状态栏/导航栏/手势条避让、分屏 `fallbackScreenW` 补全、`ImeProbe` Path 3 缓存 TTL 与打字静止期降频、主界面分层重构与 Shizuku/通知/自动恢复权限引导修复。 |
+| `v1.5.0` | 已提交（Tag `v1.5.0`） | 外点动作 3 选 1（彻底关闭 / `moveTaskToBack` 退后台 / `minimizeTaskById` 收起悬浮图标）、轻震反馈开关、双击外部防误触（`DoubleTapGate`）、系统受保护窗口遮罩隐藏感知（`OverlayRestrictionProbe` + 状态卡片）、内置 FAQ 弹窗、全量中英文国际化（清理 `phase2_banner_*`）及 DeX/多屏边界诊断增强。 |
 
 ---
 
-## 3. `v1.4.0` 已完成改动清单（本地构建与实机校验全绿）
+## 3. `v1.5.0` 已完成改动清单（已提交并发布）
+
+1. **三种外点关闭动作实机调研与落地（`OverlaySettingsRepository.kt`、`IFreeformService.aidl`、`FreeformProbeEngine.kt`、`FreeformUserService.kt`、`ShizukuFreeformClient.kt`）**：
+   - 实机反汇编 S24U Android 16 `/system/framework/services.jar` 与 `com.android.shell`（UID 2000）权限确认：`IActivityManager.moveTaskToBack(int, boolean)` 仅校验 `REORDER_TASKS`，`IActivityTaskManager.getMultiTaskingBinder().minimizeTaskById(int)` 仅校验 `MANAGE_ACTIVITY_TASKS`，UID 2000 均默认持有；
+   - 新增 `DismissAction`（`REMOVE_TASK` / `MOVE_TO_BACK` / `MINIMIZE_BUBBLE`），AIDL 新增 `dismissTask(int taskId, int actionMode)`，支持在首页选择「彻底关闭小窗 / 退至后台 / 收起为悬浮图标」。
+2. **双击防误触与轻震反馈（`AndroidManifest.xml`、`MaskTapGestureRecognizer.kt`、`MaskOverlayManager.kt`）**：
+   - 新增 `DoubleTapGate`（默认 `350ms` 超时与 `scaledDoubleTapSlop` 空间容差，跨任务或超时自动重置），开启「双击外部再执行」后需快速连点两下外部区域才触发收起/关闭；
+   - 新增 `VIBRATE` 权限与「外点触发轻震反馈」开关，触发动作时优先通过 `VibratorManager` 播放 `VibrationEffect.EFFECT_TICK`（回退 `HapticFeedbackConstants.CONFIRM`）。
+3. **系统受保护窗口遮罩隐藏感知与内置 FAQ（`OverlayRestrictionParser.kt`、`OverlayRestrictionProbe.kt`、`FreeformWindowInfo.kt`、`FreeformUserService.kt`、`MaskOverlayManager.kt`、`FreeformGuardService.kt`、`FaqDialog.kt`、`dialog_faq.xml`）**：
+   - 新增事件驱动流式解析 `window windows` 的 `OverlayRestrictionProbe`（识别 `FlymeCloseMask_*` 的 `mIsForceHiddenNonSystemOverlayWindow=true` 与可见底层窗口 `pfl & 0x00080000`，全量排空流防 Broken Pipe）；
+   - 识别底层受保护窗口（如权限控制器 `ManagePermissionsActivity`、`pfl=100888c0`）隐藏遮罩后，保留 4 窗挂载以在离开受保护页面时毫秒级自动恢复，并在 `MainActivity` 展示「当前处于受保护页面」提示卡片及通知栏状态；新增内置 FAQ 弹窗（`FaqDialog`）。
+4. **锁屏解锁恢复广播修复（`FreeformGuardService.kt`、`MainActivity.kt`）**：
+   - 实机排查发现 One UI / Android 16 的 `ACTION_USER_PRESENT` 由 `com.android.systemui`（`uid=10042`）而非 `system_server`（`uid=1000`）发出，原 `ContextCompat.RECEIVER_NOT_EXPORTED` 导致 `ActivityManagerService` 跳过投递解锁广播、服务在锁屏解锁后长期停留在「锁屏已暂停 (待解锁恢复)」；
+   - 修复为 `ContextCompat.RECEIVER_EXPORTED`（仅监听受系统保护广播 `SCREEN_OFF`/`SCREEN_ON`/`USER_PRESENT`），并补充 `SCREEN_ON` 350ms 异步解锁复检与 `MainActivity.onResume()` 自愈同步（`syncScreenStateIfRunning()`）。
+5. **全量中英文国际化与 DeX/多屏边界调研（`values/strings.xml`、`values-zh-rCN/strings.xml`、`activity_main.xml`、`dialog_app_whitelist.xml`、`MainActivity.kt`、`AppWhitelistDialog.kt`、`FreeformTileService.kt`）**：
+   - `values/strings.xml` 切换为默认英文，`values-zh-rCN/strings.xml` 完整提供简体中文映射，移除 `phase2_banner_*` 历史命名，源码与布局零硬编码中文；
+   - `FreeformGuardService` 抽离纯 Kotlin `GuardSummaryState` / `DisconnectedMaskState` 便于单测覆盖；
+   - 调研 S24U Android 16 `DesktopDisplayModeController`（DeX/桌面模式所有应用均为 `windowingMode == 5`），保持 `displayId == 0` 隔离防误关，并在 `dumpAllTasksSummary()` 追加 `inDesktopWindowing` 与 `externalDisplayTasks` 诊断输出。
+
+---
+
+## 4. `v1.4.0` 已完成改动清单（归档）
 
 1. **应用排除列表 / 白名单（`AndroidManifest.xml`、`OverlaySettingsRepository.kt`、`AppWhitelistDialog.kt`、`dialog_app_whitelist.xml`、`item_app_whitelist.xml`、`MaskOverlayManager.kt`）**：
    - `AndroidManifest.xml` 仅声明 `<queries>`（`MAIN/LAUNCHER` 与 `moe.shizuku.privileged.api`），不申请 `QUERY_ALL_PACKAGES`；
@@ -43,7 +65,7 @@
 
 ---
 
-## 4. `v1.3.0` 已完成改动清单（归档）
+## 5. `v1.3.0` 已完成改动清单（归档）
 
 1. **Release 签名框架与 CI 质量门禁（`app/build.gradle.kts`、`.gitignore`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`）**：
    - 支持本地 `keystore.properties` 或 CI Secrets（`RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`）固定签名，未配置密钥时平滑回退 `debug.keystore`；
@@ -64,7 +86,7 @@
 
 ---
 
-## 4. `v1.2.2` 已完成改动清单（归档）
+## 6. `v1.2.2` 已完成改动清单（归档）
 
 ### 1. 遮罩层 GPU / 图层优化与 Android 16 实机审计（`MaskOverlayManager.kt`、`MaskGeometryCalculator.kt`）
 - **1A（`WILL_NOT_DRAW` 修复）**：`applyMaskBackground` 透明态执行 `background = null; setWillNotDraw(true)`，调试红罩执行 `setBackgroundColor(bgColor); setWillNotDraw(false)`；实机 `SurfaceFlinger` 验证 `frame=1`（挂载后零重绘）。
@@ -105,7 +127,38 @@
 
 ---
 
-## 5. 测试与 S24 Ultra 实机验收记录
+## 7. 测试与 S24 Ultra 实机验收记录
+
+### `v1.5.0` 构建与单测验证（`2026-12-14`）
+- **执行命令**：`.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --no-daemon`（全 D 盘构建，`C:\Users\lanxi\.gradle` 未创建）
+- **单元测试**：全绿通过，**13 个测试套件共 48 项单测 0 失败**（0 errors、0 skipped）：
+  - `FreeformWindowInfoTest`：2 项（新增 `overlayForceHidden` / `overlayHiddenByPackage` 几何与视觉去重校验）
+  - `DismissActionTest`：1 项（`v1.5.0` 新增，校验 `DismissAction` code/prefValue 映射与默认回退）
+  - `MaskGeometryCalculatorTest`：9 项
+  - `MaskTapGestureRecognizerTest`：7 项（新增 `DoubleTapGate` 超时/距离/切窗/重置单测）
+  - `FreeformGuardStatusTest`：4 项（更新为纯状态枚举 `resolveGuardSummaryState` / `resolveDisconnectedMaskState` 与 `SCREEN_RECEIVER_FLAGS == ContextCompat.RECEIVER_EXPORTED` 回归校验）
+  - `FreeformPollingPolicyTest`：3 项
+  - `FreeformProbeFallbackWidthTest`：2 项
+  - `FreeformTaskSelectorTest`：5 项
+  - `ImeBoundsCacheTest`：1 项
+  - `ImeDumpParserTest`：8 项
+  - `OverlayRestrictionParserTest`：3 项（`v1.5.0` 新增，验证 `mIsForceHiddenNonSystemOverlayWindow` / `pfl & 0x00080000` 与全流排空）
+  - `ReconnectBackoffPolicyTest`：1 项
+  - `PermissionFlowPolicyTest`：2 项
+- **Lint 门禁**：`:app:lintDebug` 与 `:app:lintRelease` 均 **0 errors**（含多语言 `MissingTranslation` / `ExtraTranslation` / `StringFormatInvalid` 全通过）。
+- **构建产物**：Release APK 输出至 `app/build/outputs/apk/release/app-release.apk`（`2,596,565` 字节 / 约 `2.48 MB`）。
+
+### `v1.5.0` S24 Ultra（Android 16）无线 ADB 实机验收（`2026-12-14`）
+- **覆盖升级与权限保留**：`adb install -r app/build/outputs/apk/release/app-release.apk` 成功（`versionCode=10`、`versionName=1.5.0`）；`SYSTEM_ALERT_WINDOW`、`POST_NOTIFICATIONS`、`VIBRATE` 与 Shizuku 授权均保留。
+- **UI / FAQ / 动作选择弹窗**：`uiautomator dump` 核验中文界面文案完整、无占位符错漏；FAQ 弹窗与「选择点击外部动作」弹窗正常渲染。
+- **三种外点动作实机验证（`org.breezyweather` 自由小窗）**：
+  - `REMOVE_TASK`（彻底关闭）：点击外部 `(720, 400)` 后任务移除、4 条遮罩全部撤除；
+  - `MOVE_TO_BACK`（退至后台）：点击外部后任务切为 `visible=false` 并保留在最近任务（`Recent #1`），4 条遮罩撤除；
+  - `MINIMIZE_BUBBLE`（收起为悬浮图标）：点击外部后小窗折叠为三星原生 `FreeformContainer`（`isVisible=true`），任务 `visible=false`、4 条遮罩撤除。
+- **双击外部防误触**：开启「双击外部再执行」后，单次轻点 `(720, 400)` 小窗保持开启且 4 条遮罩维持；连续双击 `(720, 400)` 立即关闭小窗并撤除遮罩。
+- **受保护系统页面感知与自动恢复**：在 `com.samsung.android.permissioncontroller/.../ManagePermissionsActivity`（`pfl=100888c0`）上打开 `MainActivity` 自由小窗，实测 `FlymeCloseMask_*` 呈现 `mIsForceHiddenNonSystemOverlayWindow=true` 且界面展示「当前处于受保护页面 · 系统已暂时隐藏遮罩」提醒卡；切回桌面再开自由小窗，`FlymeCloseMask_TOP` 自动恢复 `isVisible=true`、提示卡消失；收尾恢复默认配置并保留单实例应用进程与单实例 `:freeform_probe`。
+
+### `v1.4.0` 构建与实机验收（归档）
 
 ### `v1.4.0` 构建与单测验证（`2026-12-14`）
 - **执行命令**：`.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --no-daemon`（全 D 盘构建，`C:\Users\lanxi\.gradle` 未创建）
@@ -160,15 +213,15 @@
 
 ---
 
-## 6. 待办与后续规划
+## 8. 待办与后续规划
 
 - [x] 完成 `v1.3.0` 代码、测试、Lint 门禁、签名框架、`ROADMAP.md` 固化与无线 ADB 实机安装验收
 - [x] 完成 `v1.4.0` 白名单、多小窗共存暂停、系统栏避让、主界面重构与 S24 Ultra 实机验收
-- [ ] **后续 `v1.5.0`**（详细清单见 [ROADMAP.md](ROADMAP.md)，包含关闭动作可选、震动反馈、设置页受限提示与 FAQ、全量中英文国际化）
+- [x] 完成 `v1.5.0` 三种关闭动作、轻震反馈、双击防误触、受保护窗口提示、内置 FAQ、全量中英文国际化、DeX 边界调研与 S24 Ultra 实机验收
 
 ---
 
-## 7. 构建与实机覆盖安装约定
+## 9. 构建与实机覆盖安装约定
 
 - **构建环境**：JDK 17、Android SDK（`compileSdk = 35`、`minSdk = 33`）。
 - **验证命令**：`./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon`。

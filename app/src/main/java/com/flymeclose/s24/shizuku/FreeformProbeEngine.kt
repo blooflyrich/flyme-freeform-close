@@ -104,6 +104,21 @@ class FreeformProbeEngine {
     private var cachedAmRemoveTaskMethod: Method? = null
 
     @Volatile
+    private var cachedAmMoveTaskToBackMethod: Method? = null
+
+    @Volatile
+    private var cachedGetMultiTaskingBinderMethod: Method? = null
+
+    @Volatile
+    private var cachedMultiTaskingBinder: Any? = null
+
+    @Volatile
+    private var cachedMinimizeTaskMethod: Method? = null
+
+    @Volatile
+    private var cachedInDesktopWindowingMethod: Method? = null
+
+    @Volatile
     private var windowConfigField: Field? = null
 
     @Volatile
@@ -249,6 +264,7 @@ class FreeformProbeEngine {
         }
 
         val freeformSnapshots = ArrayList<RawTaskSnapshot>(2)
+        val backgroundPackages = ArrayList<String>(4)
         var fullscreenMaxW = 0
         var anyVisibleMaxW = 0
         var splitUnionRight = 0
@@ -269,6 +285,14 @@ class FreeformProbeEngine {
                     freeformSnapshots.add(it)
                 }
                 continue
+            }
+
+            val bgActivity = (fields.topActivityField?.get(item) as? ComponentName)
+                ?: (fields.realActivityField?.get(item) as? ComponentName)
+                ?: (fields.baseActivityField?.get(item) as? ComponentName)
+            val bgPkg = bgActivity?.packageName?.trim().orEmpty()
+            if (bgPkg.isNotBlank() && bgPkg !in backgroundPackages) {
+                backgroundPackages.add(bgPkg)
             }
 
             val maxW = (getMaxBoundsMethod?.invoke(winCfg) as? Rect)?.width() ?: 0
@@ -316,7 +340,14 @@ class FreeformProbeEngine {
         }
 
         val resolvedSnapshots = applyFallbackScreenWidth(freeformSnapshots, fallbackScreenW)
-        return FreeformTaskSelector.selectFreeforms(resolvedSnapshots) to sourceApi
+        val topBgPkg = backgroundPackages.firstOrNull {
+            it != LAUNCHER_SAMSUNG_PKG && it != LAUNCHER_AOSP_PKG
+        } ?: backgroundPackages.firstOrNull().orEmpty()
+        val selection = FreeformTaskSelector.selectFreeforms(resolvedSnapshots).copy(
+            topBackgroundPackage = topBgPkg,
+            visibleBackgroundPackages = backgroundPackages
+        )
+        return selection to sourceApi
     }
 
     private fun fetchTaskObjects(atm: Any, log: (String) -> Unit): Pair<List<*>, String> {
@@ -519,6 +550,15 @@ class FreeformProbeEngine {
         }.getOrNull()
     }
 
+    fun dismissTask(taskId: Int, actionCode: Int, log: (String) -> Unit): Boolean {
+        if (taskId <= 0) return false
+        return when (actionCode) {
+            DISMISS_ACTION_MOVE_TO_BACK -> moveTaskToBack(taskId, log)
+            DISMISS_ACTION_MINIMIZE_BUBBLE -> minimizeTaskToBubble(taskId, log)
+            else -> closeTask(taskId, log)
+        }
+    }
+
     fun closeTask(taskId: Int, log: (String) -> Unit): Boolean {
         if (taskId <= 0) return false
         val atm = ensureInitialized(log)
@@ -532,6 +572,88 @@ class FreeformProbeEngine {
             if (amResult == true) return true
         }
         return false
+    }
+
+    fun moveTaskToBack(taskId: Int, log: (String) -> Unit): Boolean {
+        if (taskId <= 0) return false
+        ensureInitialized(log)
+        val am = amProxy ?: run {
+            log("IActivityManager proxy is null for moveTaskToBack($taskId)")
+            return false
+        }
+        return runCatching {
+            val method = cachedAmMoveTaskToBackMethod ?: am.javaClass.methods.firstOrNull {
+                it.name == "moveTaskToBack" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+            }?.also { cachedAmMoveTaskToBackMethod = it }
+                ?: throw NoSuchMethodException("IActivityManager.moveTaskToBack(int, boolean)")
+
+            val moved = (method.invoke(am, taskId, true) as? Boolean) ?: false
+            log("IActivityManager.moveTaskToBack($taskId, true) -> $moved")
+            moved
+        }.getOrElse {
+            val cause = it.cause ?: it
+            log("IActivityManager.moveTaskToBack($taskId) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            false
+        }
+    }
+
+    fun minimizeTaskToBubble(taskId: Int, log: (String) -> Unit): Boolean {
+        if (taskId <= 0) return false
+        val binder = getMultiTaskingBinder(log) ?: return false
+        return runCatching {
+            val method = cachedMinimizeTaskMethod ?: binder.javaClass.methods.firstOrNull {
+                it.name == "minimizeTaskById" &&
+                    it.parameterCount == 1 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType
+            }?.also { cachedMinimizeTaskMethod = it }
+                ?: throw NoSuchMethodException("IMultiTaskingBinder.minimizeTaskById(int)")
+
+            val minimized = (method.invoke(binder, taskId) as? Boolean) ?: false
+            log("IMultiTaskingBinder.minimizeTaskById($taskId) -> $minimized")
+            minimized
+        }.getOrElse {
+            val cause = it.cause ?: it
+            log("IMultiTaskingBinder.minimizeTaskById($taskId) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            false
+        }
+    }
+
+    private fun getMultiTaskingBinder(log: (String) -> Unit): Any? {
+        cachedMultiTaskingBinder?.let { return it }
+        val atm = ensureInitialized(log) ?: return null
+        return runCatching {
+            val method = cachedGetMultiTaskingBinderMethod ?: atm.javaClass.methods.firstOrNull {
+                it.name == "getMultiTaskingBinder" && it.parameterCount == 0
+            }?.also { cachedGetMultiTaskingBinderMethod = it }
+                ?: throw NoSuchMethodException("IActivityTaskManager.getMultiTaskingBinder()")
+            val binder = method.invoke(atm)
+            if (binder != null) {
+                cachedMultiTaskingBinder = binder
+            } else {
+                log("IActivityTaskManager.getMultiTaskingBinder() returned null")
+            }
+            binder
+        }.getOrElse {
+            val cause = it.cause ?: it
+            log("getMultiTaskingBinder failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            null
+        }
+    }
+
+    private fun queryInDesktopWindowing(log: (String) -> Unit): String {
+        val binder = getMultiTaskingBinder(log) ?: return "unavailable"
+        return runCatching {
+            val method = cachedInDesktopWindowingMethod ?: binder.javaClass.methods.firstOrNull {
+                it.name == "inDesktopWindowing" && it.parameterCount == 0
+            }?.also { cachedInDesktopWindowingMethod = it }
+                ?: return "unsupported"
+            ((method.invoke(binder) as? Boolean) ?: false).toString()
+        }.getOrElse {
+            "error:${(it.cause ?: it).javaClass.simpleName}"
+        }
     }
 
     private fun invokeRemoveTask(
@@ -566,9 +688,11 @@ class FreeformProbeEngine {
         val sb = StringBuilder()
         val (rawList, sourceApi) = fetchTaskObjects(atm, log)
         sb.appendLine("sourceApi=$sourceApi, rawCount=${rawList.size}")
+        var externalDisplayTasks = 0
         rawList.forEachIndexed { idx, obj ->
             val snap = obj?.let { extractSnapshotFull(it, idx, log) }
             if (snap != null) {
+                if (snap.displayId != 0) externalDisplayTasks++
                 sb.appendLine(
                     "[$idx] taskId=${snap.taskId} mode=${snap.windowingMode} vis=${snap.visible} " +
                         "focus=${snap.focused} disp=${snap.displayId} pkg=${snap.packageName} " +
@@ -578,6 +702,9 @@ class FreeformProbeEngine {
                 )
             }
         }
+        sb.appendLine(
+            "multiDisplay: inDesktopWindowing=${queryInDesktopWindowing(log)}, externalDisplayTasks=$externalDisplayTasks"
+        )
         return sb.toString().trimEnd()
     }
 
@@ -590,6 +717,10 @@ class FreeformProbeEngine {
     companion object {
         private const val WINDOWING_MODE_FULLSCREEN = 1
         private const val WINDOWING_MODE_MULTI_WINDOW = 6
+        private const val DISMISS_ACTION_MOVE_TO_BACK = 1
+        private const val DISMISS_ACTION_MINIMIZE_BUBBLE = 2
+        private const val LAUNCHER_SAMSUNG_PKG = "com.sec.android.app.launcher"
+        private const val LAUNCHER_AOSP_PKG = "com.android.launcher"
         private val EMPTY_INT_ARRAY = IntArray(0)
 
         internal fun resolveFallbackScreenWidth(

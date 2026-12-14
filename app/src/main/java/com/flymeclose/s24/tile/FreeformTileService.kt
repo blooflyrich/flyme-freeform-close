@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.flymeclose.s24.R
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.service.FreeformGuardService
 import com.flymeclose.s24.ui.MainActivity
@@ -46,7 +47,9 @@ class FreeformTileService : TileService() {
     private fun syncTileUi(active: Boolean) {
         val tile = qsTile ?: return
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (active) "运行中" else "已关闭"
+        tile.subtitle = getString(
+            if (active) R.string.tile_subtitle_running else R.string.tile_subtitle_stopped
+        )
         tile.updateTile()
     }
 

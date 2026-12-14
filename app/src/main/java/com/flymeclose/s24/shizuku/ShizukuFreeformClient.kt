@@ -12,6 +12,7 @@ import com.flymeclose.s24.BuildConfig
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.aidl.IFreeformCallback
 import com.flymeclose.s24.aidl.IFreeformService
+import com.flymeclose.s24.data.DismissAction
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.service.FreeformGuardService
 import com.flymeclose.s24.util.PermissionHelper
@@ -500,28 +501,38 @@ object ShizukuFreeformClient {
     }
 
     fun closeCurrentFreeform(): Pair<Boolean, Long> {
+        return dismissCurrentFreeform(DismissAction.REMOVE_TASK)
+    }
+
+    fun dismissCurrentFreeform(
+        action: DismissAction = OverlaySettingsRepository.settings.value.dismissAction
+    ): Pair<Boolean, Long> {
         val current = _windowInfo.value
         if (!current.hasFreeform || current.taskId <= 0) {
-            appendClientLog("closeCurrentFreeform skipped: no active freeform")
+            appendClientLog("dismissCurrentFreeform skipped: no active freeform")
             return false to 0L
         }
-        return closeTaskById(current.taskId)
+        return dismissTaskById(current.taskId, action)
     }
 
     fun closeTaskById(taskId: Int): Pair<Boolean, Long> {
+        return dismissTaskById(taskId, DismissAction.REMOVE_TASK)
+    }
+
+    fun dismissTaskById(taskId: Int, action: DismissAction): Pair<Boolean, Long> {
         val svc = service
         if (svc == null || taskId <= 0) {
-            appendClientLog("closeTaskById($taskId) skipped: service disconnected or invalid taskId")
+            appendClientLog("dismissTaskById($taskId, ${action.prefValue}) skipped: service disconnected or invalid taskId")
             return false to 0L
         }
         val startNs = System.nanoTime()
         val ok = runCatching {
-            svc.closeTask(taskId)
+            svc.dismissTask(taskId, action.code)
         }.onFailure {
-            appendClientLog("closeTask($taskId) IPC error: ${it.message}")
+            appendClientLog("dismissTask($taskId, ${action.prefValue}) IPC error: ${it.message}")
         }.getOrDefault(false)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-        appendClientLog("Client closeTask($taskId) -> $ok (${elapsedMs}ms)")
+        appendClientLog("Client dismissTask($taskId, ${action.prefValue}) -> $ok (${elapsedMs}ms)")
         return ok to elapsedMs
     }
 

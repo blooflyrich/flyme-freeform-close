@@ -11,7 +11,7 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="搜索应用名称或包名"
+        android:hint="@string/whitelist_search_hint"
         app:endIconMode="clear_text">
 
         <com.google.android.material.textfield.TextInputEditText
@@ -35,7 +35,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="已选 0 个应用"
+            android:text="@string/whitelist_count_default"
             android:textAppearance="?attr/textAppearanceBodySmall" />
 
         <com.google.android.material.button.MaterialButton
@@ -43,7 +43,7 @@
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="清空" />
+            android:text="@string/whitelist_clear" />
     </LinearLayout>
 
     <FrameLayout
@@ -68,7 +68,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:text="未找到匹配的应用"
+            android:text="@string/whitelist_empty_search"
             android:textAppearance="?attr/textAppearanceBodyMedium"
             android:visibility="gone" />
     </FrameLayout>

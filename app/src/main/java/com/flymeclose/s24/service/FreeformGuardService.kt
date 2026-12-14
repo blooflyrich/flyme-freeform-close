@@ -64,21 +64,32 @@ class FreeformGuardService : Service() {
     private var lastScreenWidthDp: Int = 0
     private var lastScreenHeightDp: Int = 0
     private var rotationRefreshJob: Job? = null
+    private var screenOnRecheckJob: Job? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    pauseForScreenOrLock("息屏已暂停 (零占用)")
+                    screenOnRecheckJob?.cancel()
+                    screenOnRecheckJob = null
+                    pauseForScreenOrLock(getString(R.string.mask_status_screen_off))
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    screenOnRecheckJob?.cancel()
+                    screenOnRecheckJob = null
                     if (shouldResumeOnScreenOn(keyguardManager.isKeyguardLocked)) {
                         resumeFromScreenOrLock()
                     } else {
-                        pauseForScreenOrLock("锁屏已暂停 (待解锁恢复)")
+                        pauseForScreenOrLock(getString(R.string.mask_status_locked))
+                        screenOnRecheckJob = serviceScope.launch {
+                            delay(SCREEN_ON_UNLOCK_RECHECK_DELAY_MS)
+                            syncScreenStateIfUnlocked()
+                        }
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
+                    screenOnRecheckJob?.cancel()
+                    screenOnRecheckJob = null
                     resumeFromScreenOrLock()
                 }
             }
@@ -98,7 +109,7 @@ class FreeformGuardService : Service() {
 
             if (layoutGeometryChanged) {
                 if (!screenPaused && ShizukuFreeformClient.windowInfo.value.hasFreeform) {
-                    maskOverlayManager.hideAll("屏幕方向切换中...")
+                    maskOverlayManager.hideAll(getString(R.string.mask_status_rotating))
                     rotationRefreshJob?.cancel()
                     rotationRefreshJob = serviceScope.launch {
                         val first = withContext(Dispatchers.IO) {
@@ -166,7 +177,8 @@ class FreeformGuardService : Service() {
 
         maskOverlayManager = MaskOverlayManager(this) { taskId ->
             serviceScope.launch(Dispatchers.IO) {
-                val (ok, _) = ShizukuFreeformClient.closeTaskById(taskId)
+                val action = OverlaySettingsRepository.settings.value.dismissAction
+                val (ok, _) = ShizukuFreeformClient.dismissTaskById(taskId, action)
                 if (!ok) {
                     val latest = ShizukuFreeformClient.refreshNow()
                     withContext(Dispatchers.Main) {
@@ -185,17 +197,20 @@ class FreeformGuardService : Service() {
                 }
             }
         }
+        activeInstance = this
         registerComponentCallbacks(configCallbacks)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
+        // ACTION_USER_PRESENT is broadcast by SystemUI (non-system UID 10042 on One UI),
+        // so RECEIVER_EXPORTED is required on Android 14+ to receive unlock broadcasts.
         ContextCompat.registerReceiver(
             this,
             screenReceiver,
             filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            SCREEN_RECEIVER_FLAGS
         )
         screenReceiverRegistered = true
     }
@@ -208,17 +223,18 @@ class FreeformGuardService : Service() {
             return START_NOT_STICKY
         }
 
+        val initialSummary = getString(R.string.guard_summary_idle)
         ServiceCompat.startForeground(
             this,
             NOTIF_ID,
-            buildNotification(INITIAL_NOTIF_SUMMARY),
+            buildNotification(initialSummary),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         )
-        lastNotifSummary = INITIAL_NOTIF_SUMMARY
+        lastNotifSummary = initialSummary
 
         if (!Settings.canDrawOverlays(this)) {
             ShizukuFreeformClient.appendClientLog("FreeformGuardService stopped: SYSTEM_ALERT_WINDOW not granted")
-            _maskStatus.value = "已停止 (缺少悬浮窗权限)"
+            _maskStatus.value = getString(R.string.mask_status_stopped_no_overlay_perm)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -229,7 +245,7 @@ class FreeformGuardService : Service() {
         val initiallyPaused = !powerManager.isInteractive || keyguardManager.isKeyguardLocked
         screenPaused = initiallyPaused
         if (initiallyPaused && ::maskOverlayManager.isInitialized) {
-            maskOverlayManager.hideAll("锁屏已暂停 (待解锁恢复)")
+            maskOverlayManager.hideAll(getString(R.string.mask_status_locked))
         }
         ShizukuFreeformClient.setPollingPaused(initiallyPaused)
         ShizukuFreeformClient.setGuardServiceActive(true)
@@ -246,6 +262,11 @@ class FreeformGuardService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        screenOnRecheckJob?.cancel()
+        screenOnRecheckJob = null
         rotationRefreshJob?.cancel()
         rotationRefreshJob = null
         runCatching { unregisterComponentCallbacks(configCallbacks) }
@@ -254,7 +275,7 @@ class FreeformGuardService : Service() {
             runCatching { unregisterReceiver(screenReceiver) }
         }
         if (::maskOverlayManager.isInitialized) {
-            maskOverlayManager.hideAll("服务已停止 (零占用)")
+            maskOverlayManager.hideAll(getString(R.string.mask_status_service_stopped))
         }
         screenPaused = false
         ShizukuFreeformClient.setPollingPaused(false)
@@ -262,7 +283,7 @@ class FreeformGuardService : Service() {
         serviceScope.cancel()
         _isRunning.value = false
         _pauseReason.value = MaskPauseReason.NONE
-        _maskStatus.value = "服务未运行 (零占用)"
+        _maskStatus.value = getString(R.string.mask_status_service_stopped)
         FreeformTileService.requestTileSync(this)
         ShizukuFreeformClient.appendClientLog("FreeformGuardService destroyed")
         super.onDestroy()
@@ -277,15 +298,17 @@ class FreeformGuardService : Service() {
         }
         ShizukuFreeformClient.setPollingPaused(true)
         updateNotificationSummary(
-            resolveGuardSummary(
-                connectionState = ShizukuFreeformClient.connectionState.value,
-                info = ShizukuFreeformClient.windowInfo.value,
-                pauseReason = if (::maskOverlayManager.isInitialized) {
-                    maskOverlayManager.pauseReason.value
-                } else {
-                    MaskPauseReason.NONE
-                },
-                screenPaused = true
+            formatGuardSummary(
+                resolveGuardSummaryState(
+                    connectionState = ShizukuFreeformClient.connectionState.value,
+                    info = ShizukuFreeformClient.windowInfo.value,
+                    pauseReason = if (::maskOverlayManager.isInitialized) {
+                        maskOverlayManager.pauseReason.value
+                    } else {
+                        MaskPauseReason.NONE
+                    },
+                    screenPaused = true
+                )
             )
         )
     }
@@ -299,6 +322,14 @@ class FreeformGuardService : Service() {
             settings = OverlaySettingsRepository.settings.value,
             connState = ShizukuFreeformClient.connectionState.value
         )
+    }
+
+    private fun syncScreenStateIfUnlocked() {
+        serviceScope.launch {
+            if (screenPaused && powerManager.isInteractive && !keyguardManager.isKeyguardLocked) {
+                resumeFromScreenOrLock()
+            }
+        }
     }
 
     private fun startObservers() {
@@ -335,27 +366,62 @@ class FreeformGuardService : Service() {
         when {
             screenPaused -> {
                 val pausedReason = if (powerManager.isInteractive) {
-                    "锁屏已暂停 (待解锁恢复)"
+                    getString(R.string.mask_status_locked)
                 } else {
-                    "息屏已暂停 (零占用)"
+                    getString(R.string.mask_status_screen_off)
                 }
                 maskOverlayManager.hideAll(pausedReason)
             }
             connState != ServiceConnectionState.CONNECTED -> {
-                maskOverlayManager.hideAll(resolveDisconnectedMaskStatus(connState))
+                maskOverlayManager.hideAll(formatDisconnectedMaskStatus(resolveDisconnectedMaskState(connState)))
             }
             else -> {
                 maskOverlayManager.update(info, settings)
             }
         }
 
-        val summary = resolveGuardSummary(
-            connectionState = connState,
-            info = info,
-            pauseReason = maskOverlayManager.pauseReason.value,
-            screenPaused = screenPaused
+        val summary = formatGuardSummary(
+            resolveGuardSummaryState(
+                connectionState = connState,
+                info = info,
+                pauseReason = maskOverlayManager.pauseReason.value,
+                screenPaused = screenPaused
+            )
         )
         updateNotificationSummary(summary)
+    }
+
+    private fun formatDisconnectedMaskStatus(state: DisconnectedMaskState): String {
+        return when (state) {
+            DisconnectedMaskState.SHIZUKU_NOT_RUNNING -> getString(R.string.mask_status_shizuku_not_running)
+            DisconnectedMaskState.PERMISSION_REQUIRED -> getString(R.string.mask_status_perm_required)
+            DisconnectedMaskState.BINDING -> getString(R.string.mask_status_binding)
+            DisconnectedMaskState.DISCONNECTED -> getString(R.string.mask_status_disconnected)
+            DisconnectedMaskState.CONNECTED -> getString(R.string.mask_status_monitoring)
+        }
+    }
+
+    private fun formatGuardSummary(state: GuardSummaryState): String {
+        return when (state) {
+            is GuardSummaryState.ScreenPaused -> getString(R.string.guard_summary_screen_paused)
+            is GuardSummaryState.ShizukuNotRunning -> getString(R.string.guard_summary_shizuku_not_running)
+            is GuardSummaryState.PermissionRequired -> getString(R.string.guard_summary_perm_required)
+            is GuardSummaryState.Binding -> getString(R.string.guard_summary_binding)
+            is GuardSummaryState.Disconnected -> getString(R.string.guard_summary_disconnected)
+            is GuardSummaryState.MultiFreeform -> getString(R.string.guard_summary_multi_freeform, state.count)
+            is GuardSummaryState.Whitelisted -> getString(R.string.guard_summary_whitelisted, state.pkg)
+            is GuardSummaryState.SystemOverlayHidden -> {
+                if (state.hiddenBy.isNotBlank()) {
+                    getString(R.string.guard_summary_system_hidden_pkg, state.hiddenBy)
+                } else {
+                    getString(R.string.guard_summary_system_hidden)
+                }
+            }
+            is GuardSummaryState.EdgeDocked -> getString(R.string.guard_summary_edge_docked, state.pkg)
+            is GuardSummaryState.ImeAvoiding -> getString(R.string.guard_summary_ime, state.pkg)
+            is GuardSummaryState.Active -> getString(R.string.guard_summary_active, state.pkg)
+            is GuardSummaryState.Idle -> getString(R.string.guard_summary_idle)
+        }
     }
 
     private fun updateNotificationSummary(summary: String) {
@@ -393,21 +459,52 @@ class FreeformGuardService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPendingIntent)
-            .addAction(0, "停止服务", stopPendingIntent)
+            .addAction(0, getString(R.string.notif_action_stop), stopPendingIntent)
             .build()
+    }
+
+    internal enum class DisconnectedMaskState {
+        SHIZUKU_NOT_RUNNING,
+        PERMISSION_REQUIRED,
+        BINDING,
+        DISCONNECTED,
+        CONNECTED
+    }
+
+    internal sealed class GuardSummaryState {
+        data object ScreenPaused : GuardSummaryState()
+        data object ShizukuNotRunning : GuardSummaryState()
+        data object PermissionRequired : GuardSummaryState()
+        data object Binding : GuardSummaryState()
+        data object Disconnected : GuardSummaryState()
+        data class MultiFreeform(val count: Int) : GuardSummaryState()
+        data class Whitelisted(val pkg: String) : GuardSummaryState()
+        data class SystemOverlayHidden(val hiddenBy: String) : GuardSummaryState()
+        data class EdgeDocked(val pkg: String) : GuardSummaryState()
+        data class ImeAvoiding(val pkg: String) : GuardSummaryState()
+        data class Active(val pkg: String) : GuardSummaryState()
+        data object Idle : GuardSummaryState()
     }
 
     companion object {
         private const val CHANNEL_ID = "freeform_guard_channel"
         private const val NOTIF_ID = 2401
         private const val ACTION_STOP = "com.flymeclose.s24.action.STOP_GUARD"
-        private const val INITIAL_NOTIF_SUMMARY = "监控中 · 当前无小窗"
         private const val ROTATION_SETTLE_DELAY_MS = 220L
+        private const val SCREEN_ON_UNLOCK_RECHECK_DELAY_MS = 350L
+        internal const val SCREEN_RECEIVER_FLAGS = ContextCompat.RECEIVER_EXPORTED
+
+        @Volatile
+        private var activeInstance: FreeformGuardService? = null
+
+        fun syncScreenStateIfRunning() {
+            activeInstance?.syncScreenStateIfUnlocked()
+        }
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
-        private val _maskStatus = MutableStateFlow("服务未运行 (零占用)")
+        private val _maskStatus = MutableStateFlow("")
         val maskStatus: StateFlow<String> = _maskStatus.asStateFlow()
 
         private val _pauseReason = MutableStateFlow(MaskPauseReason.NONE)
@@ -438,46 +535,48 @@ class FreeformGuardService : Service() {
                 overlayGranted
         }
 
-        internal fun resolveDisconnectedMaskStatus(connectionState: ServiceConnectionState): String {
+        internal fun resolveDisconnectedMaskState(connectionState: ServiceConnectionState): DisconnectedMaskState {
             return when (connectionState) {
-                ServiceConnectionState.SHIZUKU_NOT_RUNNING -> "已暂停 (Shizuku 未运行)"
-                ServiceConnectionState.PERMISSION_REQUIRED -> "已暂停 (等待 Shizuku 授权)"
-                ServiceConnectionState.BINDING -> "连接中 (正在绑定 UserService)"
-                ServiceConnectionState.DISCONNECTED -> "已断开 (正在等待重连)"
-                ServiceConnectionState.CONNECTED -> "监控中"
+                ServiceConnectionState.SHIZUKU_NOT_RUNNING -> DisconnectedMaskState.SHIZUKU_NOT_RUNNING
+                ServiceConnectionState.PERMISSION_REQUIRED -> DisconnectedMaskState.PERMISSION_REQUIRED
+                ServiceConnectionState.BINDING -> DisconnectedMaskState.BINDING
+                ServiceConnectionState.DISCONNECTED -> DisconnectedMaskState.DISCONNECTED
+                ServiceConnectionState.CONNECTED -> DisconnectedMaskState.CONNECTED
             }
         }
 
-        internal fun resolveGuardSummary(
+        internal fun resolveGuardSummaryState(
             connectionState: ServiceConnectionState,
             info: FreeformWindowInfo,
             pauseReason: MaskPauseReason,
             screenPaused: Boolean
-        ): String {
+        ): GuardSummaryState {
             if (screenPaused) {
-                return "息屏/锁屏已暂停"
+                return GuardSummaryState.ScreenPaused
             }
             return when (connectionState) {
-                ServiceConnectionState.SHIZUKU_NOT_RUNNING -> "已暂停 · Shizuku 未运行"
-                ServiceConnectionState.PERMISSION_REQUIRED -> "已暂停 · 等待 Shizuku 授权"
-                ServiceConnectionState.BINDING -> "连接中 · 正在绑定 Shizuku 服务"
-                ServiceConnectionState.DISCONNECTED -> "已断开 · 正在等待重连"
+                ServiceConnectionState.SHIZUKU_NOT_RUNNING -> GuardSummaryState.ShizukuNotRunning
+                ServiceConnectionState.PERMISSION_REQUIRED -> GuardSummaryState.PermissionRequired
+                ServiceConnectionState.BINDING -> GuardSummaryState.Binding
+                ServiceConnectionState.DISCONNECTED -> GuardSummaryState.Disconnected
                 ServiceConnectionState.CONNECTED -> {
                     if (info.hasFreeform) {
                         val pkg = info.packageName.ifBlank { "task#${info.taskId}" }
                         when {
                             pauseReason == MaskPauseReason.MULTI_FREEFORM ->
-                                "多小窗共存 (${info.inScreenFreeformCount} 个) · 已自动暂停"
+                                GuardSummaryState.MultiFreeform(info.inScreenFreeformCount)
                             pauseReason == MaskPauseReason.WHITELISTED ->
-                                "白名单跳过 ($pkg) · 已暂停拦截"
+                                GuardSummaryState.Whitelisted(pkg)
+                            pauseReason == MaskPauseReason.SYSTEM_OVERLAY_HIDDEN || info.overlayForceHidden ->
+                                GuardSummaryState.SystemOverlayHidden(info.overlayHiddenByPackage)
                             pauseReason == MaskPauseReason.EDGE_DOCKED ->
-                                "已识别小窗 ($pkg) · 贴边暂停"
+                                GuardSummaryState.EdgeDocked(pkg)
                             info.imeVisible || pauseReason == MaskPauseReason.IME_HIDDEN ->
-                                "已识别小窗 ($pkg) · 键盘避让"
-                            else -> "监控中 · 已开启外部拦截 ($pkg)"
+                                GuardSummaryState.ImeAvoiding(pkg)
+                            else -> GuardSummaryState.Active(pkg)
                         }
                     } else {
-                        "监控中 · 当前无小窗"
+                        GuardSummaryState.Idle
                     }
                 }
             }

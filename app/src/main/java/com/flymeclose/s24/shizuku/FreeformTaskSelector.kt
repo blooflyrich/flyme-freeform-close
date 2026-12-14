@@ -40,7 +40,9 @@ data class RawTaskSnapshot(
 data class FreeformSelectionResult(
     val topFreeform: RawTaskSnapshot? = null,
     val visibleFreeforms: List<RawTaskSnapshot> = emptyList(),
-    val inScreenFreeforms: List<RawTaskSnapshot> = emptyList()
+    val inScreenFreeforms: List<RawTaskSnapshot> = emptyList(),
+    val topBackgroundPackage: String = "",
+    val visibleBackgroundPackages: List<String> = emptyList()
 ) {
     val inScreenCount: Int get() = inScreenFreeforms.size
 }

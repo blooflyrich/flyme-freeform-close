@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.flymeclose.s24.R
 import com.flymeclose.s24.aidl.FreeformWindowInfo
+import com.flymeclose.s24.data.DismissAction
 import com.flymeclose.s24.data.OverlaySettings
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.databinding.ActivityMainBinding
@@ -29,6 +30,7 @@ import com.flymeclose.s24.shizuku.ServiceConnectionState
 import com.flymeclose.s24.shizuku.ShizukuFreeformClient
 import com.flymeclose.s24.util.PermissionHelper
 import com.flymeclose.s24.util.ShizukuStatus
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +40,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
 
     private var updatingServiceSwitch = false
+    private var updatingDoubleTapSwitch = false
+    private var updatingHapticSwitch = false
     private var updatingMultiFreeformSwitch = false
     private var updatingAutoStartSwitch = false
     private var updatingDebugSwitch = false
@@ -86,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionUi()
+        FreeformGuardService.syncScreenStateIfRunning()
         ShizukuFreeformClient.evaluateConnectionState()
         ShizukuFreeformClient.tryAutoStartGuardIfEligible("main_resume")
     }
@@ -124,10 +129,22 @@ class MainActivity : AppCompatActivity() {
             renderDevDiagnosticsVisibility()
         }
 
+        binding.btnOpenFaq.setOnClickListener {
+            FaqDialog.show(this)
+        }
+
+        binding.btnRestrictedFaq.setOnClickListener {
+            FaqDialog.show(this)
+        }
+
+        binding.btnSelectDismissAction.setOnClickListener {
+            showDismissActionDialog()
+        }
+
         binding.btnBindService.setOnClickListener {
             when (ShizukuFreeformClient.connectionState.value) {
                 ServiceConnectionState.SHIZUKU_NOT_RUNNING -> {
-                    Toast.makeText(this, "请先启动 Shizuku 服务", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, R.string.toast_start_shizuku_first, Toast.LENGTH_SHORT).show()
                 }
                 ServiceConnectionState.PERMISSION_REQUIRED -> {
                     ShizukuFreeformClient.requestPermission()
@@ -143,13 +160,18 @@ class MainActivity : AppCompatActivity() {
                 val info = ShizukuFreeformClient.refreshNow()
                 withContext(Dispatchers.Main) {
                     if (info == null) {
-                        Toast.makeText(this@MainActivity, "UserService 未连接", Toast.LENGTH_SHORT).show()
-                    } else {
                         Toast.makeText(
                             this@MainActivity,
-                            if (info.hasFreeform) "已刷新: taskId=${info.taskId}" else "已刷新: 当前无小窗",
+                            R.string.toast_userservice_disconnected,
                             Toast.LENGTH_SHORT
                         ).show()
+                    } else {
+                        val msg = if (info.hasFreeform) {
+                            getString(R.string.toast_refreshed_task, info.taskId)
+                        } else {
+                            getString(R.string.toast_refreshed_none)
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -163,11 +185,11 @@ class MainActivity : AppCompatActivity() {
                 when {
                     shizukuStatus != ShizukuStatus.GRANTED -> {
                         revertServiceSwitch(false)
-                        Toast.makeText(this, "请先启动并授权 Shizuku", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, R.string.toast_grant_shizuku_first, Toast.LENGTH_SHORT).show()
                     }
                     !overlayGranted -> {
                         revertServiceSwitch(false)
-                        Toast.makeText(this, "请先授予悬浮窗权限 (SYSTEM_ALERT_WINDOW)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, R.string.toast_grant_overlay_first, Toast.LENGTH_SHORT).show()
                     }
                     else -> {
                         OverlaySettingsRepository.setGuardDesiredEnabled(true)
@@ -178,6 +200,16 @@ class MainActivity : AppCompatActivity() {
                 OverlaySettingsRepository.setGuardDesiredEnabled(false)
                 FreeformGuardService.stop(this)
             }
+        }
+
+        binding.switchDoubleTapClose.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingDoubleTapSwitch) return@setOnCheckedChangeListener
+            OverlaySettingsRepository.setDoubleTapToClose(isChecked)
+        }
+
+        binding.switchHapticFeedback.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingHapticSwitch) return@setOnCheckedChangeListener
+            OverlaySettingsRepository.setHapticFeedbackEnabled(isChecked)
         }
 
         binding.switchPauseMultiFreeform.setOnCheckedChangeListener { _, isChecked ->
@@ -199,11 +231,12 @@ class MainActivity : AppCompatActivity() {
             if (recentPkg.isBlank()) return@setOnClickListener
             val nowExcluded = OverlaySettingsRepository.toggleExcludedPackage(recentPkg)
             val label = resolveAppLabel(recentPkg)
-            Toast.makeText(
-                this,
-                if (nowExcluded) "已将 $label 加入白名单" else "已将 $label 移出白名单",
-                Toast.LENGTH_SHORT
-            ).show()
+            val msg = if (nowExcluded) {
+                getString(R.string.toast_whitelist_added, label)
+            } else {
+                getString(R.string.toast_whitelist_removed, label)
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
         binding.switchDebugRed.setOnCheckedChangeListener { _, isChecked ->
@@ -214,14 +247,14 @@ class MainActivity : AppCompatActivity() {
         binding.sliderFreeformMargin.addOnChangeListener { _, value, fromUser ->
             if (updatingSliders || !fromUser) return@addOnChangeListener
             val dp = value.toInt()
-            binding.tvFreeformMarginValue.text = "$dp dp"
+            binding.tvFreeformMarginValue.text = getString(R.string.value_dp_fmt, dp)
             OverlaySettingsRepository.setFreeformMarginDp(dp)
         }
 
         binding.sliderEdgeMargin.addOnChangeListener { _, value, fromUser ->
             if (updatingSliders || !fromUser) return@addOnChangeListener
             val dp = value.toInt()
-            binding.tvEdgeMarginValue.text = "$dp dp"
+            binding.tvEdgeMarginValue.text = getString(R.string.value_dp_fmt, dp)
             OverlaySettingsRepository.setEdgeGestureMarginDp(dp)
         }
 
@@ -231,10 +264,14 @@ class MainActivity : AppCompatActivity() {
                     val launchIntent = PermissionHelper.createLaunchShizukuIntent(this)
                     if (launchIntent != null) {
                         runCatching { startActivity(launchIntent) }.onFailure {
-                            Toast.makeText(this, "无法打开 Shizuku：${it.message}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                this,
+                                getString(R.string.toast_open_shizuku_failed, it.message ?: ""),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     } else {
-                        Toast.makeText(this, "未检测到 Shizuku App，请先安装 Shizuku", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, R.string.toast_shizuku_not_installed, Toast.LENGTH_SHORT).show()
                     }
                 }
                 ShizukuStatus.PERMISSION_DENIED -> ShizukuFreeformClient.requestPermission()
@@ -273,16 +310,17 @@ class MainActivity : AppCompatActivity() {
         binding.btnCloseFreeform.setOnClickListener {
             val current = ShizukuFreeformClient.windowInfo.value
             if (!current.hasFreeform || current.taskId <= 0) {
-                Toast.makeText(this, "当前未检测到活跃小窗", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.toast_no_active_freeform, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            val action = OverlaySettingsRepository.settings.value.dismissAction
             lifecycleScope.launch(Dispatchers.IO) {
-                val (ok, elapsedMs) = ShizukuFreeformClient.closeCurrentFreeform()
+                val (ok, elapsedMs) = ShizukuFreeformClient.dismissCurrentFreeform(action)
                 withContext(Dispatchers.Main) {
                     val msg = if (ok) {
-                        "已关闭小窗 taskId=${current.taskId} (${elapsedMs}ms)"
+                        getString(R.string.toast_dismiss_ok, current.taskId, elapsedMs)
                     } else {
-                        "关闭失败 taskId=${current.taskId}，请查看下方日志"
+                        getString(R.string.toast_dismiss_failed, current.taskId)
                     }
                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                 }
@@ -295,7 +333,7 @@ class MainActivity : AppCompatActivity() {
                 ShizukuFreeformClient.appendClientLog("TaskDump:\n$dump")
                 withContext(Dispatchers.Main) {
                     copyToClipboard("FreeformDiagnostics", dump)
-                    Toast.makeText(this@MainActivity, "全量任务诊断已写入日志并复制到剪贴板", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, R.string.toast_dump_copied, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -303,12 +341,31 @@ class MainActivity : AppCompatActivity() {
         binding.btnCopyLogs.setOnClickListener {
             val text = ShizukuFreeformClient.logs.value.joinToString("\n")
             copyToClipboard("FreeformLogs", text)
-            Toast.makeText(this, "日志已复制到剪贴板", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_logs_copied, Toast.LENGTH_SHORT).show()
         }
 
         binding.btnClearLogs.setOnClickListener {
             ShizukuFreeformClient.clearLogs()
         }
+    }
+
+    private fun showDismissActionDialog() {
+        val actions = DismissAction.entries.toTypedArray()
+        val labels = arrayOf(
+            "${getString(R.string.dismiss_action_remove_title)}\n${getString(R.string.dismiss_action_remove_desc)}",
+            "${getString(R.string.dismiss_action_back_title)}\n${getString(R.string.dismiss_action_back_desc)}",
+            "${getString(R.string.dismiss_action_minimize_title)}\n${getString(R.string.dismiss_action_minimize_desc)}"
+        )
+        val current = OverlaySettingsRepository.settings.value.dismissAction
+        val checkedIndex = actions.indexOf(current).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dismiss_action_dialog_title)
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                OverlaySettingsRepository.setDismissAction(actions[which])
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
     }
 
     private fun observeClientFlows() {
@@ -326,7 +383,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 launch {
                     FreeformGuardService.maskStatus.collect { status ->
-                        binding.tvMaskStateSummary.text = status
+                        binding.tvMaskStateSummary.text = status.ifBlank {
+                            getString(R.string.mask_status_service_stopped)
+                        }
                         renderWindowInfo(ShizukuFreeformClient.windowInfo.value)
                     }
                 }
@@ -349,7 +408,7 @@ class MainActivity : AppCompatActivity() {
                     ShizukuFreeformClient.logs.collect { lines ->
                         val tail = lines.takeLast(30)
                         binding.tvLogConsole.text = if (tail.isEmpty()) {
-                            "暂无日志"
+                            getString(R.string.logs_empty)
                         } else {
                             tail.joinToString("\n")
                         }
@@ -360,6 +419,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSettings(settings: OverlaySettings) {
+        binding.tvDismissActionSummary.text = when (settings.dismissAction) {
+            DismissAction.REMOVE_TASK -> getString(R.string.dismiss_action_remove_title)
+            DismissAction.MOVE_TO_BACK -> getString(R.string.dismiss_action_back_title)
+            DismissAction.MINIMIZE_BUBBLE -> getString(R.string.dismiss_action_minimize_title)
+        }
+
+        updatingDoubleTapSwitch = true
+        binding.switchDoubleTapClose.isChecked = settings.doubleTapToClose
+        updatingDoubleTapSwitch = false
+
+        updatingHapticSwitch = true
+        binding.switchHapticFeedback.isChecked = settings.hapticFeedbackEnabled
+        updatingHapticSwitch = false
+
         updatingMultiFreeformSwitch = true
         binding.switchPauseMultiFreeform.isChecked = settings.pauseOnMultiFreeform
         updatingMultiFreeformSwitch = false
@@ -374,31 +447,36 @@ class MainActivity : AppCompatActivity() {
 
         updatingSliders = true
         binding.sliderFreeformMargin.value = settings.freeformMarginDp.toFloat()
-        binding.tvFreeformMarginValue.text = "${settings.freeformMarginDp} dp"
+        binding.tvFreeformMarginValue.text = getString(R.string.value_dp_fmt, settings.freeformMarginDp)
         binding.sliderEdgeMargin.value = settings.edgeGestureMarginDp.toFloat()
-        binding.tvEdgeMarginValue.text = "${settings.edgeGestureMarginDp} dp"
+        binding.tvEdgeMarginValue.text = getString(R.string.value_dp_fmt, settings.edgeGestureMarginDp)
         updatingSliders = false
 
         val excluded = settings.excludedPackages
         binding.tvWhitelistSummary.text = if (excluded.isEmpty()) {
-            "未排除任何应用（全部小窗启用外点关闭）"
+            getString(R.string.whitelist_summary_empty)
         } else {
-            val preview = excluded.take(2).joinToString("、") { resolveAppLabel(it) }
-            val extra = if (excluded.size > 2) " 等 ${excluded.size} 个应用" else "（共 ${excluded.size} 个）"
-            "已排除：$preview$extra"
+            val preview = excluded.take(2).joinToString(getString(R.string.list_separator)) { resolveAppLabel(it) }
+            if (excluded.size > 2) {
+                getString(R.string.whitelist_summary_some_many, preview, excluded.size)
+            } else {
+                getString(R.string.whitelist_summary_some_few, preview, excluded.size)
+            }
         }
 
         val recentPkg = settings.recentFreeformPackage
         if (recentPkg.isBlank()) {
-            binding.tvRecentFreeformInfo.text = "最近小窗：暂无记录"
+            binding.tvRecentFreeformInfo.text = getString(R.string.recent_freeform_empty)
             binding.btnToggleRecentWhitelist.isEnabled = false
-            binding.btnToggleRecentWhitelist.text = "一键排除"
+            binding.btnToggleRecentWhitelist.setText(R.string.btn_quick_exclude)
         } else {
             val label = resolveAppLabel(recentPkg)
             val alreadyExcluded = recentPkg in excluded
-            binding.tvRecentFreeformInfo.text = "最近小窗：$label ($recentPkg)"
+            binding.tvRecentFreeformInfo.text = getString(R.string.recent_freeform_fmt, label, recentPkg)
             binding.btnToggleRecentWhitelist.isEnabled = true
-            binding.btnToggleRecentWhitelist.text = if (alreadyExcluded) "移出白名单" else "一键排除"
+            binding.btnToggleRecentWhitelist.setText(
+                if (alreadyExcluded) R.string.btn_quick_remove_exclude else R.string.btn_quick_exclude
+            )
         }
 
         refreshNotificationButtonLabel(settings)
@@ -440,46 +518,52 @@ class MainActivity : AppCompatActivity() {
 
         when (snap.shizukuStatus) {
             ShizukuStatus.GRANTED -> {
-                binding.tvShizukuPerm.text = "已授权 (UID 2000 就绪)"
+                binding.tvShizukuPerm.setText(R.string.perm_shizuku_granted)
                 binding.tvShizukuPerm.setTextColor(okColor)
-                binding.btnGrantShizuku.text = "已授权"
+                binding.btnGrantShizuku.setText(R.string.perm_btn_granted)
                 binding.btnGrantShizuku.isEnabled = false
             }
             ShizukuStatus.PERMISSION_DENIED -> {
-                binding.tvShizukuPerm.text = "未授权 — 点击右侧按钮弹窗授权"
+                binding.tvShizukuPerm.setText(R.string.perm_shizuku_denied)
                 binding.tvShizukuPerm.setTextColor(warnColor)
-                binding.btnGrantShizuku.text = "授权"
+                binding.btnGrantShizuku.setText(R.string.perm_btn_grant)
                 binding.btnGrantShizuku.isEnabled = true
             }
             ShizukuStatus.NOT_RUNNING -> {
-                binding.tvShizukuPerm.text = "Shizuku 未运行 — 点击右侧按钮打开 Shizuku 启动"
+                binding.tvShizukuPerm.setText(R.string.perm_shizuku_not_running)
                 binding.tvShizukuPerm.setTextColor(errColor)
-                binding.btnGrantShizuku.text = "打开 Shizuku"
+                binding.btnGrantShizuku.setText(R.string.perm_btn_open_shizuku)
                 binding.btnGrantShizuku.isEnabled = true
             }
         }
 
-        binding.tvOverlayPerm.text = if (snap.overlayGranted) "已授予" else "未授予 (四边遮罩必需)"
+        binding.tvOverlayPerm.setText(
+            if (snap.overlayGranted) R.string.perm_overlay_granted else R.string.perm_overlay_missing
+        )
         binding.tvOverlayPerm.setTextColor(if (snap.overlayGranted) okColor else warnColor)
         binding.btnGrantOverlay.isEnabled = !snap.overlayGranted
 
-        binding.tvNotificationPerm.text = if (snap.notificationGranted) "已授予" else "未授予 (前台服务通知需要)"
+        binding.tvNotificationPerm.setText(
+            if (snap.notificationGranted) R.string.perm_notification_granted else R.string.perm_notification_missing
+        )
         binding.tvNotificationPerm.setTextColor(if (snap.notificationGranted) okColor else warnColor)
         binding.btnGrantNotification.isEnabled = !snap.notificationGranted
         refreshNotificationButtonLabel(settings, snap.notificationGranted)
 
-        binding.tvBatteryPerm.text = if (snap.batteryOptimizationIgnored) "已加入白名单" else "未加入 (建议开启防杀)"
+        binding.tvBatteryPerm.setText(
+            if (snap.batteryOptimizationIgnored) R.string.perm_battery_granted else R.string.perm_battery_missing
+        )
         binding.tvBatteryPerm.setTextColor(if (snap.batteryOptimizationIgnored) okColor else warnColor)
         binding.btnGrantBattery.isEnabled = !snap.batteryOptimizationIgnored
 
         if (snap.allGranted) {
-            binding.tvPermissionSummary.text = "全部就绪 (4/4)"
+            binding.tvPermissionSummary.setText(R.string.perm_summary_all_ready)
             binding.tvPermissionSummary.setTextColor(okColor)
             if (!userToggledPermissions) {
                 permissionsExpanded = false
             }
         } else {
-            binding.tvPermissionSummary.text = "待处理 (${snap.missingCount} 项)"
+            binding.tvPermissionSummary.text = getString(R.string.perm_summary_missing, snap.missingCount)
             binding.tvPermissionSummary.setTextColor(warnColor)
             permissionsExpanded = true
             userToggledPermissions = false
@@ -492,7 +576,7 @@ class MainActivity : AppCompatActivity() {
         notificationGranted: Boolean = PermissionHelper.snapshot(this).notificationGranted
     ) {
         if (notificationGranted) {
-            binding.btnGrantNotification.text = "已授予"
+            binding.btnGrantNotification.setText(R.string.perm_btn_granted)
             return
         }
         val showRationale = shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
@@ -500,17 +584,23 @@ class MainActivity : AppCompatActivity() {
             alreadyRequested = settings.notificationPermissionRequested,
             shouldShowRationale = showRationale
         )
-        binding.btnGrantNotification.text = if (routeToSettings) "去设置" else "授权"
+        binding.btnGrantNotification.setText(
+            if (routeToSettings) R.string.perm_btn_go_settings else R.string.perm_btn_grant
+        )
     }
 
     private fun renderPermissionsExpandedState() {
         binding.layoutPermissionsBody.visibility = if (permissionsExpanded) View.VISIBLE else View.GONE
-        binding.tvPermissionsToggle.text = if (permissionsExpanded) "收起 ▴" else "展开 ▾"
+        binding.tvPermissionsToggle.setText(
+            if (permissionsExpanded) R.string.perm_toggle_collapse else R.string.perm_toggle_expand
+        )
     }
 
     private fun renderDevDiagnosticsVisibility() {
         binding.layoutDevDiagnosticsBody.visibility = if (devDiagnosticsExpanded) View.VISIBLE else View.GONE
-        binding.tvDevDiagnosticsToggle.text = if (devDiagnosticsExpanded) "收起 ▴" else "展开 ▾"
+        binding.tvDevDiagnosticsToggle.setText(
+            if (devDiagnosticsExpanded) R.string.perm_toggle_collapse else R.string.perm_toggle_expand
+        )
     }
 
     private fun renderConnectionState(state: ServiceConnectionState) {
@@ -520,23 +610,23 @@ class MainActivity : AppCompatActivity() {
 
         when (state) {
             ServiceConnectionState.CONNECTED -> {
-                binding.tvServiceState.text = "已连接 (UserService 运行中)"
+                binding.tvServiceState.setText(R.string.probe_state_connected)
                 binding.tvServiceState.setTextColor(okColor)
             }
             ServiceConnectionState.BINDING -> {
-                binding.tvServiceState.text = "正在绑定 UserService..."
+                binding.tvServiceState.setText(R.string.probe_state_binding)
                 binding.tvServiceState.setTextColor(warnColor)
             }
             ServiceConnectionState.DISCONNECTED -> {
-                binding.tvServiceState.text = "已授权，未绑定"
+                binding.tvServiceState.setText(R.string.probe_state_authorized_unbound)
                 binding.tvServiceState.setTextColor(warnColor)
             }
             ServiceConnectionState.PERMISSION_REQUIRED -> {
-                binding.tvServiceState.text = "等待 Shizuku 授权"
+                binding.tvServiceState.setText(R.string.probe_state_perm_required)
                 binding.tvServiceState.setTextColor(warnColor)
             }
             ServiceConnectionState.SHIZUKU_NOT_RUNNING -> {
-                binding.tvServiceState.text = "Shizuku 未启动"
+                binding.tvServiceState.setText(R.string.probe_state_shizuku_not_running)
                 binding.tvServiceState.setTextColor(errColor)
             }
         }
@@ -545,25 +635,45 @@ class MainActivity : AppCompatActivity() {
     private fun renderWindowInfo(info: FreeformWindowInfo) {
         val okColor = ContextCompat.getColor(this, R.color.status_ok)
         val warnColor = ContextCompat.getColor(this, R.color.status_warn)
-        val maskSummary = FreeformGuardService.maskStatus.value
+        val maskSummary = FreeformGuardService.maskStatus.value.ifBlank {
+            getString(R.string.mask_status_service_stopped)
+        }
         val pauseReason = FreeformGuardService.pauseReason.value
+
+        val isRestricted = info.hasFreeform &&
+            (pauseReason == MaskPauseReason.SYSTEM_OVERLAY_HIDDEN || info.overlayForceHidden)
+        if (isRestricted) {
+            binding.layoutRestrictedNotice.visibility = View.VISIBLE
+            binding.tvRestrictedNoticeDesc.text = if (info.overlayHiddenByPackage.isNotBlank()) {
+                val label = resolveAppLabel(info.overlayHiddenByPackage)
+                getString(R.string.restricted_notice_desc_pkg, "$label (${info.overlayHiddenByPackage})")
+            } else {
+                getString(R.string.restricted_notice_desc)
+            }
+        } else {
+            binding.layoutRestrictedNotice.visibility = View.GONE
+        }
 
         if (info.hasFreeform) {
             when (pauseReason) {
                 MaskPauseReason.WHITELISTED -> {
-                    binding.tvFreeformBadge.text = "白名单跳过"
+                    binding.tvFreeformBadge.setText(R.string.badge_whitelisted)
                     binding.tvFreeformBadge.setTextColor(warnColor)
                 }
                 MaskPauseReason.MULTI_FREEFORM -> {
-                    binding.tvFreeformBadge.text = "多小窗暂停 (${info.inScreenFreeformCount})"
+                    binding.tvFreeformBadge.text = getString(R.string.badge_multi_freeform, info.inScreenFreeformCount)
                     binding.tvFreeformBadge.setTextColor(warnColor)
                 }
                 MaskPauseReason.EDGE_DOCKED -> {
-                    binding.tvFreeformBadge.text = "贴边暂停"
+                    binding.tvFreeformBadge.setText(R.string.badge_edge_docked)
+                    binding.tvFreeformBadge.setTextColor(warnColor)
+                }
+                MaskPauseReason.SYSTEM_OVERLAY_HIDDEN -> {
+                    binding.tvFreeformBadge.setText(R.string.badge_system_restricted)
                     binding.tvFreeformBadge.setTextColor(warnColor)
                 }
                 else -> {
-                    binding.tvFreeformBadge.text = "活跃小窗"
+                    binding.tvFreeformBadge.setText(R.string.badge_active_freeform)
                     binding.tvFreeformBadge.setTextColor(okColor)
                 }
             }
@@ -577,32 +687,55 @@ class MainActivity : AppCompatActivity() {
             } else {
                 info.inScreenFreeformPackages.joinToString(", ")
             }
-            binding.tvDiagnosticDetails.text = buildString {
-                appendLine("遮罩状态: $maskSummary")
-                appendLine("屏内小窗数: ${info.inScreenFreeformCount} ($inScreenPkgs)")
-                appendLine("taskId: ${info.taskId}  (mode=${info.windowingMode}, display=${info.displayId}, focused=${info.focused})")
-                appendLine("packageName: ${info.packageName}")
-                appendLine("activity: ${info.activityName.ifBlank { "-" }}")
-                appendLine("bounds (winCfg): [${b.left}, ${b.top}, ${b.right}, ${b.bottom}]  (${b.width()}x${b.height()} px)")
-                appendLine("rootBounds: [${rb.left}, ${rb.top}, ${rb.right}, ${rb.bottom}]  (${rb.width()}x${rb.height()} px)")
-                appendLine("appBounds: [${ab.left}, ${ab.top}, ${ab.right}, ${ab.bottom}]")
-                appendLine("IME: visible=${info.imeVisible}, height=${info.imeHeight}px, bounds=${info.imeBounds.toShortString()} (${info.imeSource})")
-                append("probeApi: ${info.sourceApi}")
+            val restrictedStr = when {
+                !info.overlayForceHidden -> "false"
+                info.overlayHiddenByPackage.isNotBlank() ->
+                    getString(R.string.diag_restricted_true_pkg, info.overlayHiddenByPackage)
+                else -> "true"
             }
+            binding.tvDiagnosticDetails.text = getString(
+                R.string.diag_details_active_fmt,
+                maskSummary,
+                info.inScreenFreeformCount,
+                inScreenPkgs,
+                restrictedStr,
+                info.taskId,
+                info.windowingMode,
+                info.displayId,
+                info.focused,
+                info.packageName,
+                info.activityName.ifBlank { "-" },
+                b.left,
+                b.top,
+                b.right,
+                b.bottom,
+                b.width(),
+                b.height(),
+                rb.left,
+                rb.top,
+                rb.right,
+                rb.bottom,
+                rb.width(),
+                rb.height(),
+                ab.left,
+                ab.top,
+                ab.right,
+                ab.bottom,
+                info.imeVisible,
+                info.imeHeight,
+                info.imeBounds.toShortString(),
+                info.imeSource,
+                info.sourceApi
+            )
         } else {
-            binding.tvFreeformBadge.text = "未检测到小窗"
+            binding.tvFreeformBadge.setText(R.string.badge_no_freeform)
             binding.tvFreeformBadge.setTextColor(warnColor)
             binding.btnCloseFreeform.isEnabled = false
-            binding.tvDiagnosticDetails.text = buildString {
-                appendLine("遮罩状态: $maskSummary")
-                appendLine("屏内小窗数: 0")
-                appendLine("taskId: -")
-                appendLine("packageName: - (开启服务总开关后，切出到任意界面打开三星弹出视图测试)")
-                appendLine("bounds (winCfg): -")
-                appendLine("rootBounds: -")
-                appendLine("IME: -")
-                append("probeApi: ${info.sourceApi}")
-            }
+            binding.tvDiagnosticDetails.text = getString(
+                R.string.diag_details_idle_fmt,
+                maskSummary,
+                info.sourceApi
+            )
         }
     }
 

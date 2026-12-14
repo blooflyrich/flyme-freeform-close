@@ -7,13 +7,19 @@ import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import com.flymeclose.s24.R
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.data.OverlaySettings
 import com.flymeclose.s24.shizuku.PixelRect
@@ -29,7 +35,8 @@ enum class MaskPauseReason {
     EDGE_DOCKED,
     WHITELISTED,
     MULTI_FREEFORM,
-    IME_HIDDEN
+    IME_HIDDEN,
+    SYSTEM_OVERLAY_HIDDEN
 }
 
 class MaskOverlayManager(
@@ -45,8 +52,11 @@ class MaskOverlayManager(
 
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(WindowManager::class.java)
+    private val vibrator: Vibrator? = appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop.toFloat()
+    private val viewConfig = ViewConfiguration.get(appContext)
+    private val touchSlop = viewConfig.scaledTouchSlop.toFloat()
+    private val doubleTapGate = DoubleTapGate(viewConfig.scaledDoubleTapSlop.toFloat())
 
     private val views = EnumMap<Slot, View>(Slot::class.java)
     private val layoutParams = EnumMap<Slot, WindowManager.LayoutParams>(Slot::class.java)
@@ -57,7 +67,13 @@ class MaskOverlayManager(
     private var cachedOverlayGranted: Boolean = Settings.canDrawOverlays(appContext)
     private var lastOverlayPermCheckMs: Long = SystemClock.uptimeMillis()
 
-    private val _overlayStatus = MutableStateFlow("已移除 (零占用)")
+    @Volatile
+    private var doubleTapToClose: Boolean = false
+
+    @Volatile
+    private var hapticFeedbackEnabled: Boolean = false
+
+    private val _overlayStatus = MutableStateFlow(appContext.getString(R.string.mask_status_removed))
     val overlayStatus: StateFlow<String> = _overlayStatus.asStateFlow()
 
     private val _pauseReason = MutableStateFlow(MaskPauseReason.NONE)
@@ -71,7 +87,7 @@ class MaskOverlayManager(
         }
     }
 
-    fun hideAll(reason: String = "已移除 (零占用)") {
+    fun hideAll(reason: String = appContext.getString(R.string.mask_status_removed)) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             hideAllInternal(reason)
         } else {
@@ -99,29 +115,32 @@ class MaskOverlayManager(
     }
 
     private fun updateOnMain(info: FreeformWindowInfo, settings: OverlaySettings) {
+        doubleTapToClose = settings.doubleTapToClose
+        hapticFeedbackEnabled = settings.hapticFeedbackEnabled
+
         val now = SystemClock.uptimeMillis()
         if (!hasOverlayPermission(now)) {
-            hideAllInternal("已暂停 (缺少悬浮窗权限)")
+            hideAllInternal(appContext.getString(R.string.mask_status_no_overlay_perm))
             return
         }
         if (!info.hasFreeform || info.taskId <= 0) {
-            hideAllInternal("已移除 (当前无小窗 · 零占用)")
+            hideAllInternal(appContext.getString(R.string.mask_status_no_freeform))
             return
         }
         if (cooldownTracker.isInCooldown(info.taskId, now)) {
-            hideAllInternal("已关闭冷却中 (taskId=${info.taskId})")
+            hideAllInternal(appContext.getString(R.string.mask_status_cooldown, info.taskId))
             return
         }
         if (settings.pauseOnMultiFreeform && info.inScreenFreeformCount >= 2) {
             hideAllInternal(
-                "已暂停 (多小窗共存 · ${info.inScreenFreeformCount} 个)",
+                appContext.getString(R.string.mask_status_multi_freeform, info.inScreenFreeformCount),
                 pauseReason = MaskPauseReason.MULTI_FREEFORM
             )
             return
         }
         if (info.packageName.isNotBlank() && info.packageName in settings.excludedPackages) {
             hideAllInternal(
-                "已暂停 (白名单跳过 · ${info.packageName})",
+                appContext.getString(R.string.mask_status_whitelisted, info.packageName),
                 pauseReason = MaskPauseReason.WHITELISTED
             )
             return
@@ -171,14 +190,22 @@ class MaskOverlayManager(
         )
 
         if (plan.hiddenForEdgeDock) {
-            hideAllInternal("已暂停 (小窗贴边)", pauseReason = MaskPauseReason.EDGE_DOCKED)
+            hideAllInternal(
+                appContext.getString(R.string.mask_status_edge_docked),
+                pauseReason = MaskPauseReason.EDGE_DOCKED
+            )
             return
         }
         if (plan.hiddenForIme) {
-            hideAllInternal("已暂停 (避让软键盘)", pauseReason = MaskPauseReason.IME_HIDDEN)
+            hideAllInternal(
+                appContext.getString(R.string.mask_status_ime_hidden),
+                pauseReason = MaskPauseReason.IME_HIDDEN
+            )
             return
         }
-        _pauseReason.value = MaskPauseReason.NONE
+        if (activeTaskId != info.taskId || !settings.doubleTapToClose) {
+            doubleTapGate.reset()
+        }
 
         activeTaskId = info.taskId
         val tintColor = if (settings.debugRedOverlay) DEBUG_RED_COLOR else Color.TRANSPARENT
@@ -187,10 +214,21 @@ class MaskOverlayManager(
         }
 
         val count = plan.activeCount
+        if (info.overlayForceHidden) {
+            _pauseReason.value = MaskPauseReason.SYSTEM_OVERLAY_HIDDEN
+            _overlayStatus.value = if (info.overlayHiddenByPackage.isNotBlank()) {
+                appContext.getString(R.string.mask_status_system_restricted_pkg, info.overlayHiddenByPackage)
+            } else {
+                appContext.getString(R.string.mask_status_system_restricted)
+            }
+            return
+        }
+
+        _pauseReason.value = MaskPauseReason.NONE
         _overlayStatus.value = when {
-            count == 0 -> "已移除 (无可用遮罩区域)"
-            plan.imeClipped -> "已激活 ($count 条 · 键盘避让中)"
-            else -> "已激活 ($count 条 · taskId=${info.taskId})"
+            count == 0 -> appContext.getString(R.string.mask_status_no_usable_area)
+            plan.imeClipped -> appContext.getString(R.string.mask_status_active_ime_clipped, count)
+            else -> appContext.getString(R.string.mask_status_active, count, info.taskId)
         }
     }
 
@@ -237,7 +275,7 @@ class MaskOverlayManager(
                     cachedOverlayGranted = Settings.canDrawOverlays(appContext)
                     lastOverlayPermCheckMs = SystemClock.uptimeMillis()
                     if (!cachedOverlayGranted) {
-                        hideAllInternal("已暂停 (缺少悬浮窗权限)")
+                        hideAllInternal(appContext.getString(R.string.mask_status_no_overlay_perm))
                         return false
                     }
                 }
@@ -283,6 +321,7 @@ class MaskOverlayManager(
     }
 
     private fun hideAllInternal(reason: String, pauseReason: MaskPauseReason = MaskPauseReason.NONE) {
+        doubleTapGate.reset()
         if (views.isEmpty() &&
             activeTaskId == -1 &&
             _pauseReason.value == pauseReason &&
@@ -361,11 +400,25 @@ class MaskOverlayManager(
                     val nowMs = SystemClock.uptimeMillis()
                     val tap = recognizer.onUp(event.rawX, event.rawY, nowMs, activeTaskId)
                     if (tap != null) {
+                        val confirmed = doubleTapGate.onCleanTap(
+                            taskId = tap.taskId,
+                            x = event.rawX,
+                            y = event.rawY,
+                            nowMs = nowMs,
+                            requireDoubleTap = doubleTapToClose
+                        )
+                        if (!confirmed) {
+                            ShizukuFreeformClient.appendClientLog(
+                                "Mask($slotLabel) first tap armed for double-tap (taskId=${tap.taskId})"
+                            )
+                            return true
+                        }
+                        performDismissHaptic(v)
                         cooldownTracker.markClosed(tap.taskId, nowMs)
                         ShizukuFreeformClient.appendClientLog(
-                            "Mask($slotLabel) clean tap (${tap.elapsedMs}ms, d=${tap.distancePx}px) -> close taskId=${tap.taskId}"
+                            "Mask($slotLabel) clean tap (${tap.elapsedMs}ms, d=${tap.distancePx}px) -> dismiss taskId=${tap.taskId}"
                         )
-                        hideAllInternal("已移除 (点击外部关闭中)")
+                        hideAllInternal(appContext.getString(R.string.mask_status_dismissing))
                         onOutsideTapClose(tap.taskId)
                     }
                     return true
@@ -377,6 +430,21 @@ class MaskOverlayManager(
                 else -> return true
             }
         }
+    }
+
+    private fun performDismissHaptic(view: View) {
+        if (!hapticFeedbackEnabled) return
+        val vib = vibrator
+        if (vib != null && vib.hasVibrator()) {
+            val played = runCatching {
+                val effect = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+                val attrs = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+                vib.vibrate(effect, attrs)
+                true
+            }.getOrDefault(false)
+            if (played) return
+        }
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
     companion object {

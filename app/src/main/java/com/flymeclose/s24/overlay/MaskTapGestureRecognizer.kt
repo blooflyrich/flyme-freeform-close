@@ -111,3 +111,62 @@ class CloseCooldownTracker(
         const val DEFAULT_CLOSE_COOLDOWN_MS = 450L
     }
 }
+
+/**
+ * Optional anti-misclick gate: when [requireDoubleTap] is true, the first clean tap arms
+ * a pending tap and only a second clean tap on the same task within [doubleTapTimeoutMs]
+ * and [doubleTapSlopPx] confirms dismissal.
+ */
+class DoubleTapGate(
+    doubleTapSlopPx: Float,
+    private val doubleTapTimeoutMs: Long = DEFAULT_DOUBLE_TAP_TIMEOUT_MS
+) {
+    private val doubleTapSlopSq: Float = doubleTapSlopPx.coerceAtLeast(0f).let { it * it }
+    private var pendingTaskId: Int = -1
+    private var pendingX: Float = 0f
+    private var pendingY: Float = 0f
+    private var pendingTimeMs: Long = 0L
+
+    fun onCleanTap(
+        taskId: Int,
+        x: Float,
+        y: Float,
+        nowMs: Long,
+        requireDoubleTap: Boolean
+    ): Boolean {
+        if (!requireDoubleTap) {
+            reset()
+            return true
+        }
+        if (taskId <= 0) {
+            reset()
+            return false
+        }
+        val elapsedMs = nowMs - pendingTimeMs
+        val dx = x - pendingX
+        val dy = y - pendingY
+        if (pendingTaskId == taskId &&
+            elapsedMs in 0L..doubleTapTimeoutMs &&
+            dx * dx + dy * dy <= doubleTapSlopSq
+        ) {
+            reset()
+            return true
+        }
+        pendingTaskId = taskId
+        pendingX = x
+        pendingY = y
+        pendingTimeMs = nowMs
+        return false
+    }
+
+    fun reset() {
+        pendingTaskId = -1
+        pendingX = 0f
+        pendingY = 0f
+        pendingTimeMs = 0L
+    }
+
+    companion object {
+        const val DEFAULT_DOUBLE_TAP_TIMEOUT_MS = 350L
+    }
+}

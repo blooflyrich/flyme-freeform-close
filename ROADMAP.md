@@ -18,11 +18,11 @@
 
 1. **一版本一对话**：每次仅在一个对话内完成并验收一个版本里程碑（`v1.3.0` → `v1.4.0` → `v1.5.0`），不跨版本堆叠改动。
 2. **收口即落盘**：版本通过构建与测试后，第一时间更新 `PROGRESS.md` 与本文件任务勾选，把代码位置与已锁定结论固化到仓库文档中。
-3. **下阶段开局接力提示词（做 `v1.5.0` 时新建对话直接复制）**：
-
-```text
-请先只读阅读 d:\harness\app-s24u 下的 ROADMAP.md、PROGRESS.md 和 LOCAL_ENV.md（如有需要再按文档指向读具体源码），按既定规划与本机 D 盘环境约束实施 v1.5.0。
-```
+3. **跨版本实机锁定结论（`v1.5.0`）**：
+   - `IActivityManager.moveTaskToBack(taskId, true)` 与 `IActivityTaskManager.getMultiTaskingBinder().minimizeTaskById(taskId)` 在 S24U Android 16（UID 2000 分别持有 `REORDER_TASKS` / `MANAGE_ACTIVITY_TASKS`）均可稳定生效。
+   - 受保护系统页面（如 `com.samsung.android.permissioncontroller/.../ManagePermissionsActivity`）通过 `SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS`（`pfl` `0x00080000`）设置 `FlymeCloseMask_*` 的 `mIsForceHiddenNonSystemOverlayWindow=true`；客户端 `View` 无法直接感知，需经由 Shizuku `OverlayRestrictionProbe` 流式解析 `window windows`。
+   - 三星 DeX / 外接屏运行在 `DesktopDisplayModeController`（`isDesktopFirst=true`，所有应用均呈自由窗口模式）；主窗口遮罩刻意隔离 `displayId == 0`，仅在全量任务诊断中输出 `inDesktopWindowing` 与 `externalDisplayTasks` 观测值。
+   - **锁屏解锁广播红线**：One UI / Android 16 的 `ACTION_USER_PRESENT` 由 `com.android.systemui`（非 `uid=1000`）发出，动态注册 `screenReceiver` 必须使用 `ContextCompat.RECEIVER_EXPORTED`，否则解锁广播会被系统静默跳过导致服务卡死在「锁屏已暂停」。
 
 ---
 
@@ -43,7 +43,7 @@
 - [x] **系统栏避让与边界加固**：`MaskGeometryCalculator` 接入 `WindowMetrics.windowInsets` 避让顶部状态栏与底部导航栏（防误触三键导航/手势条）；修复分屏背景下 `fallbackScreenW` 缺失导致贴边判定的边界；修复 `ImeProbe` Path 3 切换悬浮键盘缓存失效与打字静止期 dump 频次调优。
 - [x] **主界面重构与权限流程修复**：首页收束为「状态 + 总开关 + 权限（全绿自动折叠）+ 常用配置」，将绑定/刷新/红罩调试/任务树抓取/日志终端折叠进底部「开发者诊断」；修复 Shizuku 未启动一键拉起 App、通知永久拒绝跳转系统通知设置；持久化守护开关偏好并支持 Shizuku 恢复时可选自动启动。
 
-### 里程碑 3：`v1.5.0` —— 进阶手感、透明提示与开源国际化（待实施 ⬜）
-- [ ] **关闭动作与触感增强**：实机调研 `moveTaskToBack` / 退后台可行性，支持「彻底关闭 vs 退后台（若系统可行）」、轻触震动反馈（Haptic）开关、可选「双击外部关闭」防误触模式。
-- [ ] **设置页受限感知与内置 FAQ**：识别底层安全窗口（如 `com.android.settings`）导致的系统隐藏，界面提供清晰状态说明与简明 FAQ。
-- [ ] **全量国际化与多屏调研**：抽离所有硬编码文本至 `values/strings.xml`（英文）与 `values-zh-rCN/strings.xml`（中文），清理 `phase2_banner_*` 等历史命名；调研三星 DeX / 外接屏动态 `displayId` 适配边界。
+### 里程碑 3：`v1.5.0` —— 进阶手感、透明提示与开源国际化（已完成 ✅）
+- [x] **关闭动作与触感增强**：实机验证通过 `IActivityManager.moveTaskToBack` 与 `IMultiTaskingBinder.minimizeTaskById`，支持「彻底关闭 / 退至后台 / 收起为悬浮图标」3 选 1、外点轻震反馈开关（`VIBRATE` + `EFFECT_TICK`）及 `DoubleTapGate`「双击外部再执行」防误触模式。
+- [x] **系统受限感知与内置 FAQ**：新增 `OverlayRestrictionProbe` + `OverlayRestrictionParser`（`mIsForceHiddenNonSystemOverlayWindow` 与 `pfl & 0x00080000`），实时识别受保护窗口隐藏状态并在控制台与通知栏展示提示，同时内置 `FaqDialog` 解答受限原因、三种动作与权限使用。
+- [x] **全量国际化与多屏调研**：所有界面与服务状态抽离至 `values/strings.xml`（英文默认）与 `values-zh-rCN/strings.xml`（简体中文），清理 `phase2_banner_*` 历史命名；完成三星 DeX / 外接屏边界调研，保持 `displayId == 0` 隔离并在任务树诊断增加 `inDesktopWindowing` 与 `externalDisplayTasks` 输出。

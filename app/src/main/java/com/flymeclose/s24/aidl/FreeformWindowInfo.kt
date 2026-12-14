@@ -23,7 +23,9 @@ data class FreeformWindowInfo(
     val sourceApi: String = "none",
     val timestampMs: Long = 0L,
     val inScreenFreeformCount: Int = 0,
-    val inScreenFreeformPackages: List<String> = emptyList()
+    val inScreenFreeformPackages: List<String> = emptyList(),
+    val overlayForceHidden: Boolean = false,
+    val overlayHiddenByPackage: String = ""
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -45,7 +47,9 @@ data class FreeformWindowInfo(
         sourceApi = parcel.readString() ?: "none",
         timestampMs = parcel.readLong(),
         inScreenFreeformCount = parcel.readInt(),
-        inScreenFreeformPackages = parcel.createStringArrayList().orEmpty()
+        inScreenFreeformPackages = parcel.createStringArrayList().orEmpty(),
+        overlayForceHidden = parcel.readInt() != 0,
+        overlayHiddenByPackage = parcel.readString() ?: ""
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -68,6 +72,8 @@ data class FreeformWindowInfo(
         parcel.writeLong(timestampMs)
         parcel.writeInt(inScreenFreeformCount)
         parcel.writeStringList(inScreenFreeformPackages)
+        parcel.writeInt(if (overlayForceHidden) 1 else 0)
+        parcel.writeString(overlayHiddenByPackage)
     }
 
     override fun describeContents(): Int = 0
@@ -88,7 +94,9 @@ data class FreeformWindowInfo(
             imeHeight == other.imeHeight &&
             rectEquals(imeBounds, other.imeBounds) &&
             inScreenFreeformCount == other.inScreenFreeformCount &&
-            inScreenFreeformPackages == other.inScreenFreeformPackages
+            inScreenFreeformPackages == other.inScreenFreeformPackages &&
+            overlayForceHidden == other.overlayForceHidden &&
+            overlayHiddenByPackage == other.overlayHiddenByPackage
     }
 
     fun sameOverlayGeometryAs(other: FreeformWindowInfo): Boolean {
@@ -102,7 +110,9 @@ data class FreeformWindowInfo(
             imeVisible == other.imeVisible &&
             imeHeight == other.imeHeight &&
             rectEquals(imeBounds, other.imeBounds) &&
-            inScreenFreeformCount == other.inScreenFreeformCount
+            inScreenFreeformCount == other.inScreenFreeformCount &&
+            overlayForceHidden == other.overlayForceHidden &&
+            overlayHiddenByPackage == other.overlayHiddenByPackage
     }
 
     companion object {

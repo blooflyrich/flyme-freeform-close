@@ -1,9 +1,197 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Flyme小窗外点关闭 (S24U)</string>
-    <string name="phase2_banner_title">三星小窗外点关闭 · 运行控制台</string>
-    <string name="phase2_banner_desc">免 Root / 免无障碍，基于 Shizuku (UID 2000) + 四边透明遮罩，实现点击小窗外部空白处拦截穿透并秒关小窗。</string>
-    <string name="tile_label">小窗外点关闭</string>
-    <string name="notif_channel_name">小窗外部点击拦截服务</string>
-    <string name="notif_channel_desc">维持 Shizuku 小窗监听与外部点击关闭遮罩调度</string>
+    <string name="app_name">Flyme Freeform Close (S24U)</string>
+    <string name="main_banner_title">Samsung Freeform Outside-Tap · Console</string>
+    <string name="main_banner_desc">Rootless &amp; Accessibility-free: powered by Shizuku (UID 2000) and 4-edge transparent overlays to block pass-through and dismiss popups on outside tap.</string>
+    <string name="tile_label">Outside-Tap Close</string>
+    <string name="tile_subtitle_running">Running</string>
+    <string name="tile_subtitle_stopped">Off</string>
+    <string name="notif_channel_name">Outside-Tap Overlay Guard</string>
+    <string name="notif_channel_desc">Keeps Shizuku freeform detection and outside-tap overlay scheduling active.</string>
+    <string name="notif_action_stop">Stop</string>
+
+    <!-- Main screen Card 1: Status & Master Switch -->
+    <string name="master_switch_title">Outside-Tap Guard (Master Switch)</string>
+    <string name="probe_service_label">Probe service:</string>
+    <string name="probe_state_disconnected">Disconnected</string>
+    <string name="probe_state_connected">Connected (UserService running)</string>
+    <string name="probe_state_binding">Binding UserService...</string>
+    <string name="probe_state_authorized_unbound">Authorized, unbound</string>
+    <string name="probe_state_perm_required">Waiting for Shizuku authorization</string>
+    <string name="probe_state_shizuku_not_running">Shizuku not running</string>
+    <string name="btn_open_faq">Help &amp; FAQ</string>
+    <string name="restricted_notice_title">Protected Window Active · System Hid Overlays</string>
+    <string name="restricted_notice_desc_pkg">Current background screen (%1$s) enforces Android overlay protection, temporarily hiding outside-tap masks. Protection resumes automatically when you leave.</string>
+    <string name="restricted_notice_desc">The underlying window enforces Android overlay protection, temporarily hiding outside-tap masks. Protection resumes automatically when you leave.</string>
+    <string name="btn_restricted_faq">Why?</string>
+
+    <!-- Main screen Card 2: Permissions -->
+    <string name="permissions_title">Permissions (No Root / No Accessibility)</string>
+    <string name="perm_checking">Checking...</string>
+    <string name="perm_toggle_collapse">Collapse ▴</string>
+    <string name="perm_toggle_expand">Expand ▾</string>
+    <string name="perm_summary_all_ready">All ready (4/4)</string>
+    <string name="perm_summary_missing">Action needed (%1$d)</string>
+    <string name="perm_shizuku_title">Shizuku Authorization (UID 2000)</string>
+    <string name="perm_shizuku_granted">Granted (UID 2000 ready)</string>
+    <string name="perm_shizuku_denied">Not authorized — tap the button to grant</string>
+    <string name="perm_shizuku_not_running">Shizuku not running — tap to open Shizuku</string>
+    <string name="perm_btn_granted">Granted</string>
+    <string name="perm_btn_grant">Grant</string>
+    <string name="perm_btn_open_shizuku">Open Shizuku</string>
+    <string name="perm_overlay_title">Display Over Other Apps (SYSTEM_ALERT_WINDOW)</string>
+    <string name="perm_overlay_granted">Granted</string>
+    <string name="perm_overlay_missing">Not granted (required for 4-edge masks)</string>
+    <string name="perm_btn_open_settings">Open Settings</string>
+    <string name="perm_notification_title">Notifications (Foreground Service Status)</string>
+    <string name="perm_notification_granted">Granted</string>
+    <string name="perm_notification_missing">Not granted (for foreground status bar)</string>
+    <string name="perm_btn_go_settings">Settings</string>
+    <string name="perm_battery_title">Unrestricted Battery Usage</string>
+    <string name="perm_battery_granted">Whitelisted</string>
+    <string name="perm_battery_missing">Not whitelisted (recommended for stability)</string>
+    <string name="perm_btn_whitelist">Whitelist</string>
+
+    <!-- Main screen Card 3: Common Settings -->
+    <string name="common_settings_title">Common Settings</string>
+    <string name="setting_dismiss_action_title">Outside-Tap Action</string>
+    <string name="setting_dismiss_action_btn">Choose</string>
+    <string name="dismiss_action_dialog_title">Choose Outside-Tap Action</string>
+    <string name="dismiss_action_remove_title">Close Popup (removeTask)</string>
+    <string name="dismiss_action_remove_desc">Immediately closes the popup task, matching Flyme outside-tap close.</string>
+    <string name="dismiss_action_back_title">Move to Background (moveTaskToBack)</string>
+    <string name="dismiss_action_back_desc">Moves the popup behind the current screen without killing its state.</string>
+    <string name="dismiss_action_minimize_title">Minimize to Floating Icon (minimizeTaskById)</string>
+    <string name="dismiss_action_minimize_desc">Collapses the popup into Samsung\'s minimized bubble icon.</string>
+    <string name="setting_double_tap_title">Double-Tap Outside to Dismiss</string>
+    <string name="setting_double_tap_desc">Require two quick taps outside the popup to prevent accidental dismissal.</string>
+    <string name="setting_haptic_title">Haptic Feedback on Outside Tap</string>
+    <string name="setting_haptic_desc">Play a subtle vibration tick when an outside tap triggers dismissal.</string>
+    <string name="setting_multi_freeform_title">Auto-Pause with Multiple Popups</string>
+    <string name="setting_multi_freeform_desc">Pause masks when 2 or more on-screen popups are visible so tapping another popup won\'t close the top one.</string>
+    <string name="setting_auto_start_title">Auto-Resume When Shizuku Is Ready</string>
+    <string name="setting_auto_start_desc">Remember the master switch and restart the guard automatically once Shizuku starts or re-authorizes.</string>
+    <string name="setting_whitelist_title">Excluded Apps Whitelist</string>
+    <string name="setting_whitelist_manage">Manage</string>
+    <string name="whitelist_summary_empty">No excluded apps (all popups enable outside-tap)</string>
+    <string name="whitelist_summary_some_few">Excluded: %1$s (%2$d total)</string>
+    <string name="whitelist_summary_some_many">Excluded: %1$s and %2$d apps total</string>
+    <string name="list_separator">", "</string>
+    <string name="whitelist_count_default">Selected 0 apps</string>
+    <string name="recent_freeform_empty">Recent popup: none yet</string>
+    <string name="recent_freeform_fmt">Recent popup: %1$s (%2$s)</string>
+    <string name="btn_quick_exclude">Exclude</string>
+    <string name="btn_quick_remove_exclude">Unexclude</string>
+    <string name="setting_freeform_margin_title">Popup Outer Safety Margin (keep corner resize handles)</string>
+    <string name="setting_edge_margin_title">Side Gesture Avoidance Width (Back / OHO+)</string>
+    <string name="value_dp_fmt">%1$d dp</string>
+
+    <!-- Main screen Card 4: Developer Diagnostics -->
+    <string name="dev_diag_title">Developer Diagnostics</string>
+    <string name="dev_diag_subtitle">Service binding, red mask tint, task tree dump &amp; live logs</string>
+    <string name="btn_bind_service">Bind / Reconnect</string>
+    <string name="btn_refresh_now">Refresh Probe</string>
+    <string name="setting_debug_red_title">Debug Red Overlay Tint</string>
+    <string name="setting_debug_red_desc">Tint the 4 masks semi-transparent red (#33FF0000) to inspect bounds &amp; insets.</string>
+    <string name="diag_live_window_title">Live Samsung Popup State</string>
+    <string name="badge_no_freeform">No Popup</string>
+    <string name="badge_whitelisted">Whitelisted</string>
+    <string name="badge_multi_freeform">Multi-Popup (%1$d)</string>
+    <string name="badge_edge_docked">Edge-Docked</string>
+    <string name="badge_system_restricted">Protected Window</string>
+    <string name="badge_active_freeform">Active Popup</string>
+    <string name="diag_placeholder">taskId: -\npackageName: -\nbounds: -\nrootBounds: -\nIME: -</string>
+    <string name="diag_details_active_fmt">Mask status: %1$s\nOn-screen popups: %2$d (%3$s)\nOverlay restricted: %4$s\ntaskId: %5$d  (mode=%6$d, display=%7$d, focused=%8$b)\npackageName: %9$s\nactivity: %10$s\nbounds (winCfg): [%11$d, %12$d, %13$d, %14$d]  (%15$dx%16$d px)\nrootBounds: [%17$d, %18$d, %19$d, %20$d]  (%21$dx%22$d px)\nappBounds: [%23$d, %24$d, %25$d, %26$d]\nIME: visible=%27$b, height=%28$dpx, bounds=%29$s (%30$s)\nprobeApi: %31$s</string>
+    <string name="diag_details_idle_fmt">Mask status: %1$s\nOn-screen popups: 0\nOverlay restricted: false\ntaskId: -\npackageName: - (enable the master switch and open any Samsung popup to test)\nbounds (winCfg): -\nrootBounds: -\nIME: -\nprobeApi: %2$s</string>
+    <string name="diag_restricted_true_pkg">true (%1$s)</string>
+    <string name="btn_test_dismiss">Test Outside-Tap Action Now</string>
+    <string name="btn_dump_tasks">Dump All Tasks &amp; Copy (Compatibility)</string>
+    <string name="logs_title">Live Logs (Last 30 Lines)</string>
+    <string name="btn_copy">Copy</string>
+    <string name="btn_clear">Clear</string>
+    <string name="logs_empty">No logs yet</string>
+    <string name="logs_waiting">Waiting for Shizuku UserService...</string>
+
+    <!-- Toasts & Dialogs -->
+    <string name="toast_start_shizuku_first">Please start the Shizuku service first</string>
+    <string name="toast_grant_shizuku_first">Please start and authorize Shizuku first</string>
+    <string name="toast_grant_overlay_first">Please grant Display Over Other Apps permission first</string>
+    <string name="toast_userservice_disconnected">UserService is not connected</string>
+    <string name="toast_refreshed_task">Refreshed: taskId=%1$d</string>
+    <string name="toast_refreshed_none">Refreshed: no active popup</string>
+    <string name="toast_whitelist_added">Added %1$s to whitelist</string>
+    <string name="toast_whitelist_removed">Removed %1$s from whitelist</string>
+    <string name="toast_open_shizuku_failed">Unable to open Shizuku: %1$s</string>
+    <string name="toast_shizuku_not_installed">Shizuku app not found, please install Shizuku first</string>
+    <string name="toast_no_active_freeform">No active popup detected</string>
+    <string name="toast_dismiss_ok">Dismissed taskId=%1$d (%2$dms)</string>
+    <string name="toast_dismiss_failed">Action failed for taskId=%1$d, check logs below</string>
+    <string name="toast_dump_copied">Full task diagnostics logged and copied to clipboard</string>
+    <string name="toast_logs_copied">Logs copied to clipboard</string>
+
+    <!-- Whitelist Dialog -->
+    <string name="whitelist_dialog_title">Excluded Apps Whitelist</string>
+    <string name="whitelist_search_hint">Search app name or package</string>
+    <string name="whitelist_count_fmt">Selected %1$d apps (masks paused when active)</string>
+    <string name="whitelist_clear">Clear</string>
+    <string name="whitelist_empty_search">No matching apps found</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_save">Save</string>
+    <string name="dialog_close">Close</string>
+
+    <!-- FAQ Dialog -->
+    <string name="faq_dialog_title">Help &amp; FAQ</string>
+    <string name="faq_q1_title">1. Why does outside-tap pause over System Settings, permissions, or banking apps?</string>
+    <string name="faq_q1_body">Android system security pages (like Settings or permission dialogs) and certain financial apps set HIDE_NON_SYSTEM_OVERLAY_WINDOWS, forcing the system to hide all third-party overlays (mIsForceHiddenNonSystemOverlayWindow=true). Our guard detects this automatically and restores outside-tap as soon as you leave that screen.</string>
+    <string name="faq_q2_title">2. How do the 3 outside-tap actions differ?</string>
+    <string name="faq_q2_body">• Close Popup (removeTask): Terminates the popup task cleanly, matching Flyme behavior.\n• Move to Background (moveTaskToBack): Sends the popup behind your current screen while preserving app state in Recents.\n• Minimize to Floating Icon (minimizeTaskById): Collapses the popup into Samsung\'s native floating bubble.</string>
+    <string name="faq_q3_title">3. Can I hide the persistent notification bar item?</string>
+    <string name="faq_q3_body">Yes. On Android 13–16, long-press the notification → Settings → turn off the guard channel or app notifications. The foreground service keeps running normally without crashing.</string>
+    <string name="faq_q4_title">4. Why are status bar, bottom gesture bar, side edges, and popup corners excluded?</string>
+    <string name="faq_q4_body">The 4 masks read WindowInsets to avoid blocking the status bar and navigation/gesture bar, leave side margins for Back gestures / OHO+, and keep an outer safety margin around the popup so corner drag-resize still works.</string>
+    <string name="faq_q5_title">5. How do edge-docking, soft keyboards, and multi-popups behave?</string>
+    <string name="faq_q5_body">Masks automatically pause when a popup is minimized to the screen edge, when 2+ on-screen popups coexist (configurable), or when a floating keyboard appears, and resize cleanly above docked keyboards.</string>
+    <string name="faq_q6_title">6. Does this work in Samsung DeX or on external displays?</string>
+    <string name="faq_q6_body">Window detection and masks are intentionally scoped to the built-in phone screen (Display #0). In DeX / Desktop Mode on external displays, apps run in desktop windows by default, so Display #0 isolation prevents accidental dismissal while using DeX.</string>
+
+    <!-- Notification & Guard Summaries -->
+    <string name="guard_summary_screen_paused">Paused while screen off / locked</string>
+    <string name="guard_summary_shizuku_not_running">Paused · Shizuku not running</string>
+    <string name="guard_summary_perm_required">Paused · Waiting for Shizuku authorization</string>
+    <string name="guard_summary_binding">Connecting · Binding Shizuku service</string>
+    <string name="guard_summary_disconnected">Disconnected · Waiting to reconnect</string>
+    <string name="guard_summary_multi_freeform">%1$d popups visible · Auto-paused</string>
+    <string name="guard_summary_whitelisted">Whitelisted (%1$s) · Paused</string>
+    <string name="guard_summary_system_hidden_pkg">Protected window (%1$s) · Overlays hidden by system</string>
+    <string name="guard_summary_system_hidden">Protected system window · Overlays hidden by system</string>
+    <string name="guard_summary_edge_docked">Popup (%1$s) · Edge-docked paused</string>
+    <string name="guard_summary_ime">Popup (%1$s) · Keyboard avoiding</string>
+    <string name="guard_summary_active">Monitoring · Outside-tap active (%1$s)</string>
+    <string name="guard_summary_idle">Monitoring · No active popup</string>
+
+    <!-- Mask Overlay Status Strings -->
+    <string name="mask_status_service_stopped">Service stopped (zero overhead)</string>
+    <string name="mask_status_removed">Removed (zero overhead)</string>
+    <string name="mask_status_no_overlay_perm">Paused (overlay permission missing)</string>
+    <string name="mask_status_stopped_no_overlay_perm">Stopped (overlay permission missing)</string>
+    <string name="mask_status_no_freeform">Removed (no active popup · zero overhead)</string>
+    <string name="mask_status_cooldown">Dismiss cooldown (taskId=%1$d)</string>
+    <string name="mask_status_multi_freeform">Paused (multiple popups · %1$d)</string>
+    <string name="mask_status_whitelisted">Paused (whitelisted · %1$s)</string>
+    <string name="mask_status_edge_docked">Paused (edge-docked)</string>
+    <string name="mask_status_ime_hidden">Paused (avoiding keyboard)</string>
+    <string name="mask_status_system_restricted_pkg">Restricted by system (%1$s · auto-recovers on leave)</string>
+    <string name="mask_status_system_restricted">Restricted by protected window (auto-recovers on leave)</string>
+    <string name="mask_status_no_usable_area">Removed (no usable mask area)</string>
+    <string name="mask_status_active_ime_clipped">Active (%1$d strips · keyboard clipped)</string>
+    <string name="mask_status_active">Active (%1$d strips · taskId=%2$d)</string>
+    <string name="mask_status_dismissing">Removed (dismissing popup)</string>
+    <string name="mask_status_screen_off">Paused (screen off · zero overhead)</string>
+    <string name="mask_status_locked">Paused (locked · resumes on unlock)</string>
+    <string name="mask_status_rotating">Refreshing after screen rotation...</string>
+    <string name="mask_status_shizuku_not_running">Paused (Shizuku not running)</string>
+    <string name="mask_status_perm_required">Paused (waiting for Shizuku authorization)</string>
+    <string name="mask_status_binding">Connecting (binding UserService)</string>
+    <string name="mask_status_disconnected">Disconnected (waiting to reconnect)</string>
+    <string name="mask_status_monitoring">Monitoring</string>
 </resources>
