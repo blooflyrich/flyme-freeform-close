@@ -154,9 +154,6 @@ class MaskOverlayManager(
         val systemBars = windowInsets.getInsetsIgnoringVisibility(
             WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
         )
-        val mandatoryGestures = windowInsets.getInsets(
-            WindowInsets.Type.mandatorySystemGestures()
-        )
         val density = appContext.resources.displayMetrics.density
 
         val freeformMarginPx = (settings.freeformMarginDp * density).roundToInt()
@@ -184,7 +181,11 @@ class MaskOverlayManager(
             ),
             imeSafetyBufferPx = imeBufferPx,
             systemBarInsetTopPx = systemBars.top,
-            systemBarInsetBottomPx = maxOf(systemBars.bottom, mandatoryGestures.bottom),
+            // Exclude only navigationBars.bottom (not mandatorySystemGestures.bottom): in gestural
+            // no-hint mode navigationBars.bottom is 0 while mandatorySystemGestures.bottom is ~31dp,
+            // carving a dead zone over bottom tab bars, whereas swipe-up gestures are intercepted
+            // by the system SPY gesture monitor above overlays and drags are ignored by the mask.
+            systemBarInsetBottomPx = systemBars.bottom,
             systemBarInsetLeftPx = systemBars.left,
             systemBarInsetRightPx = systemBars.right
         )

@@ -363,6 +363,29 @@ class MaskGeometryCalculatorTest {
         assertNoOverlap(imeWithNavPlan.activeRects())
     }
 
+    @Test
+    fun tallFreeformWithGesturalNoHintCoversFullBottomBar() {
+        val plan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(61, 130, 1454, 2887),
+            freeformMarginPx = 0,
+            edgeGestureMarginPx = 30,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0
+        )
+
+        assertEquals(3, plan.activeCount)
+        assertEquals(PixelRect(30, 129, 1410, 130), plan.top)
+        assertEquals(PixelRect(30, 130, 61, 2887), plan.left)
+        assertEquals(PixelRect(30, 2887, 1410, 3120), plan.bottom)
+        assertNull(plan.right)
+        assertNoOverlap(plan.activeRects())
+    }
+
     private fun assertNoOverlap(rects: List<PixelRect>) {
         for (i in rects.indices) {
             for (j in i + 1 until rects.size) {
