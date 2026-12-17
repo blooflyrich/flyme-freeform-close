@@ -11,7 +11,9 @@
 > **安装包下载传送门**
 > 👉 **[直达最新正式版 Releases 下载 APK](https://github.com/blooflyrich/flyme-freeform-close/releases/latest)** ｜ [查看全部历史版本](https://github.com/blooflyrich/flyme-freeform-close/releases)
 >
-> 进入页面后在底部 **Assets** 中下载 `flyme-freeform-close-v*.apk` 即可安装。**重要提示**：自 `v1.6.1` 起正式启用固定 Release 签名，从 `v1.6.0` 及更早版本升级需先卸载旧版再安装；从 `v1.6.1` 起后续所有更新（含应用内检查更新）均支持直接覆盖升级，无需再卸载（可保留 Shizuku 授权）。
+> **前置依赖 Shizuku**：本工具免 Root、免无障碍，需搭配 Shizuku 使用 → **[Shizuku 官方下载（GitHub Releases）](https://github.com/RikkaApps/Shizuku/releases/latest)** ｜ [Google Play](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) ｜ [无线调试启动教程](https://shizuku.rikka.app/zh-hans/guide/setup/)
+>
+> 进入 Releases 页面后在底部 **Assets** 中下载 `flyme-freeform-close-v*.apk` 即可安装。**重要提示**：自 `v1.6.1` 起正式启用固定 Release 签名，从 `v1.6.0` 及更早版本升级需先卸载旧版再安装；从 `v1.6.1` 起后续所有更新（含应用内检查更新）均支持直接覆盖升级，无需再卸载（可保留 Shizuku 授权）。
 
 ## 功能演示
 
@@ -50,7 +52,8 @@
 ## 快速使用
 
 1. 前往 [Releases 最新版本页](https://github.com/blooflyrich/flyme-freeform-close/releases/latest) 下载最新 `APK` 并安装到三星手机。
-2. 先在 **Shizuku** 中启动服务（无线调试或 ADB）。
+2. 安装并启动 **Shizuku**（[GitHub Releases 下载](https://github.com/RikkaApps/Shizuku/releases/latest) ｜ [Google Play](https://play.google.com/store/apps/details?id=moe.shizuku.privileged.api) ｜ [中文官网](https://shizuku.rikka.app/zh-hans/)）：
+   - **免电脑无线调试启动（Android 11+）**：在手机 `设置 → 开发者选项` 开启 **无线调试**，按 [Shizuku 官方中文启动指南](https://shizuku.rikka.app/zh-hans/guide/setup/) 完成配对并点击「启动」（也支持电脑 ADB 或 Root 启动）。
 3. 打开本应用，依次授予 **Shizuku 授权**、**悬浮窗权限** 与 **电池优化白名单（不受限制）**。
 4. 开启 **服务总开关**（或直接下拉控制中心添加 **「小窗外点关闭」** 快捷磁贴一键启停）。
 5. **隐藏常驻通知条（可选）**：Android 13–16 下可直接长按通知栏常驻通知 → 设置 → 关闭该通知类别（或关闭本应用通知权限），服务仍可保持前台保活优先级且不会闪退。
