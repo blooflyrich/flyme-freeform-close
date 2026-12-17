@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（`v1.6.0` 已提交并发布 Tag `v1.6.0`，已推送至 GitHub 触发 Release 构建）
-- **当前版本**：`v1.6.0`（`versionCode = 13`，`versionName = "1.6.0"`）
+- **Git 分支与版本**：`main`（`v1.6.1` 待提交并发布 Tag `v1.6.1`）
+- **当前版本**：`v1.6.1`（`versionCode = 14`，`versionName = "1.6.1"`）
 - **更新时间**：`2026-12-17`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,693,957` 字节 / 约 `2.57 MB`）
-- **验证状态**：15 个单测套件共 58 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.6.0 (versionCode=13)` 并完成在屏检查更新、切换渠道弹窗、单实例进程与小窗外点关闭回归实机验收**。
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,696,065` 字节 / 约 `2.57 MB`，正式 Release 签名）
+- **验证状态**：15 个单测套件共 60 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；`apksigner` 验签通过（`CN=flyme-freeform-close`）；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB 卸载旧调试签名版并安装正式签名版 `v1.6.1 (versionCode=14)`，应用主界面成功拉起**。
 
 ---
 
@@ -24,11 +24,25 @@
 | `v1.5.0` | `4143dac`（已提交，Tag `v1.5.0`） | 外点动作 3 选 1（彻底关闭 / `moveTaskToBack` 退后台 / `minimizeTaskById` 收起悬浮图标）、轻震反馈开关、双击外部防误触（`DoubleTapGate`）、系统受保护窗口遮罩隐藏感知（`OverlayRestrictionProbe` + 状态卡片）、内置 FAQ 弹窗、全量中英文国际化（清理 `phase2_banner_*`）及 DeX/多屏边界诊断增强。 |
 | `v1.5.1` | `5afcb41`（已提交，Tag `v1.5.1`） | 修复全面屏隐藏手势提示条模式下 `mandatorySystemGestures.bottom` 导致底部 `117px` 遮罩盲区（大尺寸小窗点击底栏穿透不关闭），补充回归单测并实机验证底栏拦截与上滑回桌面手势均正常。 |
 | `v1.5.2` | 已提交（Tag `v1.5.2`） | 消除开小窗挂载延迟（移除首次挂载前 `window windows` 同步阻塞、收紧 `ITaskStackListener` 闲置防抖至 `25ms`、识别开窗过渡态 `isVisibleRequested`）并补全受限窗口同包状态刷新与诊断日志。 |
-| `v1.6.0` | 已提交（Tag `v1.6.0`） | 应用内检查更新、可选下载渠道（GitHub 直连 / 自定义 HTTPS 镜像 / 浏览器打开）、SHA-256 与包名校验以及 `FileProvider` 系统安装器自更新闭环。 |
+| `v1.6.0` | `3d9f911`（已提交，Tag `v1.6.0`） | 应用内检查更新、可选下载渠道（GitHub 直连 / 自定义 HTTPS 镜像 / 浏览器打开）、SHA-256 与包名校验以及 `FileProvider` 系统安装器自更新闭环。 |
+| `v1.6.1` | 待提交（拟 Tag `v1.6.1`） | 小窗开窗/外点关闭延迟优化（快路径 IME 探测、先派发关闭再撤罩、禁用遮罩过渡动画、冷却期满自动补挂）、`README` Releases 传送门与功能演示 GIF、以及正式 Release 固定签名全面启用（本机 + GitHub Actions）。 |
 
 ---
 
-## 3. `v1.6.0` 已完成改动清单（已提交并发布）
+## 3. `v1.6.1` 已完成改动清单
+
+1. **小窗打开与外点关闭延迟优化（`MaskOverlayManager.kt`、`MaskTapGestureRecognizer.kt`、`FreeformUserService.kt`、`ImeProbe.kt`）**：
+   - `ImeProbe` 新增 `<1ms` 的 `probeImeFastPathOnly()`，`FreeformUserService` 首次挂载优先走轻量快路径，将较重的 IME dump 延迟到 `POST_MOUNT_IME_CHECK_DELAY_MS = 65L` 异步补查，同时收紧 `TASK_STACK_DEBOUNCE_IDLE_MS` 至 `12ms`、`OPENING_TRANSITION_RECHECK_MS` 至 `35ms`（`MAX_OPENING_RECHECK_ATTEMPTS = 12` 且仅对 `"openingTransitionWatch"` 计数），并将 `POST_MOUNT_OVERLAY_CHECK_DELAY_MS` 延后至 `480ms`；
+   - `MaskOverlayManager` 外点轻点触发时先派发 `onOutsideTapClose(tap.taskId)` 再执行 `hideAllInternal()` / 轻震，降低关闭指令延迟；禁用 4 条遮罩 `windowAnimations = 0` 并反射设置 `PRIVATE_FLAG_NO_MOVE_ANIMATION`（`0x00000040`）；新增 `CloseCooldownTracker.remainingMs(...)`，同一 `taskId` 在冷却窗口内快速重开时在到期后自动补挂，避免漏罩。
+   - `MaskTapGestureRecognizerTest.kt` 与 `FreeformPollingPolicyTest.kt` 补充回归单测，总单测提升至 **60 项**。
+2. **GitHub 仓库引导与可视化演示（`README.md`、`docs/media/feature-showcase.gif`）**：
+   - 新增版本/下载/平台/协议动态徽章、顶部 `[!TIP]` 最新版 Releases 下载传送门，并嵌入 `docs/media/feature-showcase.gif` 功能演示动图与首次正式签名升级说明。
+3. **正式固定 Release 签名与版本升级（`app/build.gradle.kts`、`GitHub Actions Secrets`）**：
+   - 生成独立 PKCS12 正式签名证书并同步配置本机 `keystore.properties` 与仓库 4 项 Actions Secrets（`RELEASE_KEYSTORE_*`）；升级至 `versionCode = 14`、`versionName = "1.6.1"`，后续本机与 GitHub Releases / 应用内更新永久共享同一签名。
+
+---
+
+### `v1.6.0` 已完成改动清单（历史记录）
 
 1. **权限、`FileProvider` 与权限跳转（`AndroidManifest.xml`、`update_file_paths.xml`、`PermissionHelper.kt`）**：
    - 新增 `INTERNET`、`REQUEST_INSTALL_PACKAGES` 权限及 `androidx.core.content.FileProvider`（`${applicationId}.fileprovider`，映射 `cache/updates/`）；

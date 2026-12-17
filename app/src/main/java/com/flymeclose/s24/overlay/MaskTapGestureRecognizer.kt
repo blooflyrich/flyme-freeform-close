@@ -93,7 +93,12 @@ class CloseCooldownTracker(
     }
 
     fun isInCooldown(taskId: Int, nowMs: Long): Boolean {
-        return taskId > 0 && taskId == recentlyClosedTaskId && nowMs < recentlyClosedUntilMs
+        return remainingMs(taskId, nowMs) > 0L
+    }
+
+    fun remainingMs(taskId: Int, nowMs: Long): Long {
+        if (taskId <= 0 || taskId != recentlyClosedTaskId) return 0L
+        return (recentlyClosedUntilMs - nowMs).coerceAtLeast(0L)
     }
 
     fun clear(taskId: Int) {

@@ -33,8 +33,8 @@ android {
         applicationId = "com.flymeclose.s24"
         minSdk = 33
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.6.0"
+        versionCode = 14
+        versionName = "1.6.1"
     }
 
     signingConfigs {

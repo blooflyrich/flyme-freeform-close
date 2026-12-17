@@ -1,6 +1,21 @@
 # Flyme小窗外点关闭 (S24U)
 
+[![Latest Release](https://img.shields.io/github/v/release/blooflyrich/flyme-freeform-close?display_name=tag&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=1B6EF3)](https://github.com/blooflyrich/flyme-freeform-close/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/blooflyrich/flyme-freeform-close/total?label=%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD&color=1E8E3E)](https://github.com/blooflyrich/flyme-freeform-close/releases)
+[![Android](https://img.shields.io/badge/One%20UI-Android%2014--16-3DDC84)](https://github.com/blooflyrich/flyme-freeform-close/releases/latest)
+[![License](https://img.shields.io/github/license/blooflyrich/flyme-freeform-close?label=%E5%BC%80%E6%BA%90%E5%8D%8F%E8%AE%AE)](LICENSE)
+
 专为 **三星 Galaxy S24 Ultra（One UI / Android 14–16，免 Root、免无障碍服务）** 设计的原生 Kotlin 工具应用，复刻魅族 Flyme 小窗的**「点击悬浮窗外部空白区域，不穿透到底层应用，并立刻关闭当前悬浮窗」**交互。
+
+> [!TIP]
+> **安装包下载传送门**
+> 👉 **[直达最新正式版 Releases 下载 APK](https://github.com/blooflyrich/flyme-freeform-close/releases/latest)** ｜ [查看全部历史版本](https://github.com/blooflyrich/flyme-freeform-close/releases)
+>
+> 进入页面后在底部 **Assets** 中下载 `flyme-freeform-close-v*.apk` 即可安装。**重要提示**：自 `v1.6.1` 起正式启用固定 Release 签名，从 `v1.6.0` 及更早版本升级需先卸载旧版再安装；从 `v1.6.1` 起后续所有更新（含应用内检查更新）均支持直接覆盖升级，无需再卸载（可保留 Shizuku 授权）。
+
+## 功能演示
+
+![Flyme小窗外点关闭功能演示](docs/media/feature-showcase.gif)
 
 ---
 
@@ -17,6 +32,7 @@
   - 触摸判定采用预缓存的平方阈值 `touchSlopSq`，仅单指干净轻点（位移 ≤ `scaledTouchSlop` 且按下 `< 300ms`）触发外点动作并立即撤除遮罩；支持**「彻底关闭（`removeTask`） / 退至后台（`moveTaskToBack`） / 收起为三星悬浮图标（`minimizeTaskById`）」** 3 种动作、**双击外部防误触**（`350ms`）以及**轻震反馈**；滑动或长按忽略。
 - **系统安全受限感知与内置 FAQ**：
   - `OverlayRestrictionProbe` 事件驱动流式监测 `HIDE_NON_SYSTEM_OVERLAY_WINDOWS` 与 `mIsForceHiddenNonSystemOverlayWindow`，在系统权限/安全页面强制隐藏悬浮窗时主动提示用户，并在离开受保护界面后自动恢复；首页内置常见使用问题 FAQ 弹窗。
+- **应用内检查更新与多渠道下载**：支持启动静默检查与手动检查更新，内置 GitHub 直连、自定义 HTTPS 加速镜像与浏览器兜底，下载自动校验 SHA-256 摘要与包名一致性并通过系统安装器完成覆盖升级。
 - **全量中英文国际化与多屏边界隔离**：
   - 全量抽取 `values/strings.xml`（英文默认）与 `values-zh-rCN/strings.xml`（简体中文）；小窗与遮罩隔离内置主屏（`Display #0`），避免三星 DeX / 外接桌面模式误触发关闭，并在开发者诊断中输出 `inDesktopWindowing` 与外接屏任务统计。
 - **应用白名单与多小窗共存保护**：
@@ -25,15 +41,15 @@
 - **贴边暂存自动避让**：当三星小窗被左滑或右滑拖到屏幕边缘「贴边隐藏/暂存」（窗口宽度 ≥ 40% 移出屏外，兼容分屏背景下的屏幕宽度回退）时自动撤除遮罩、通知显示「贴边暂停」，挂机期间轮询自动降至 `1300ms`；点开或拖回屏内触发状态事件时立即开启短时 `65ms` 唤醒突发窗口（`1.2s`），确保拖回后极速恢复遮罩、立刻点击外部不穿透（多小窗并存时优先屏内正常小窗）。
 - **软键盘智能避让与无缝恢复**：通过 `IInputMethodManager` 反射及 Display #0 流式 `IBinder.dump`（`window displays` `mImeControlTarget` / `InsetsSource type=ime` 与早停解析，结合 `mGivenVisibleInsets` / `mGivenContentInsets` 精确计算实际可见高度，兼容 CyIME 等第三方输入法）实时感知软键盘弹出与收起，底部键盘自动收缩下遮罩，悬浮键盘或边界未知时整组隐藏遮罩，打字不误关；键盘弹出期间启用 `85ms` 轻量 IME 快检（静止打字期平滑降频至 `220ms`），收起键盘后无缝恢复遮罩并做边界复检。
 - **极致轻量化与省电优化**：
-  - 无小窗且监听器就绪时纯事件驱动、**0 定时轮询**；正常小窗活跃期 `300ms` 灵敏跟踪，静止 ≥ `3s` 自动平滑退避至 `800ms`；息屏彻底注销 `ITaskStackListener` 并撤罩暂停探针，亮屏即时恢复；突发任务栈回调通过 `AtomicBoolean` 合并防抖（活跃期 `45ms` / 空闲期 `80ms`）。
+  - 无小窗且监听器就绪时纯事件驱动、**0 定时轮询**；正常小窗活跃期 `300ms` 灵敏跟踪，静止 ≥ `3s` 自动平滑退避至 `800ms`；息屏彻底注销 `ITaskStackListener` 并撤罩暂停探针，亮屏即时恢复；突发任务栈回调通过 `AtomicBoolean` 合并防抖（活跃期 `35ms` / 空闲期 `12ms`），配合开窗过渡态提前识别（`isVisibleRequested`）、首次挂载仅走超轻量 IME 快路径、关闭指令先于撤罩与震动派发、禁用遮罩窗口过渡动画及冷却期满自动补挂，大幅缩短开窗挂载与外点关闭延迟。
   - `FreeformProbeEngine` 全反射字段/方法缓存、先以原始类型剪枝跳过约 90% 后台不可见任务、`FreeformWindowInfo` 在主界面退后台后仅几何变化才广播 IPC，配合异步 `oneway` Binder 调用消除主线程阻塞。
-  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴、Shizuku 恢复自动启动与折叠式「开发者诊断」调试区，Release APK 经 R8 裁剪约 **2.47 MB**。
+  - 缓存通知 `PendingIntent` 并在应用通知/渠道关闭时跳过通知更新；提供 `specialUse` 前台保活服务、控制中心快捷磁贴、Shizuku 恢复自动启动与折叠式「开发者诊断」调试区，Release APK 经 R8 裁剪约 **2.57 MB**。
 
 ---
 
 ## 快速使用
 
-1. 前往 [Releases](../../releases) 下载最新 `APK` 并安装到三星手机。
+1. 前往 [Releases 最新版本页](https://github.com/blooflyrich/flyme-freeform-close/releases/latest) 下载最新 `APK` 并安装到三星手机。
 2. 先在 **Shizuku** 中启动服务（无线调试或 ADB）。
 3. 打开本应用，依次授予 **Shizuku 授权**、**悬浮窗权限** 与 **电池优化白名单（不受限制）**。
 4. 开启 **服务总开关**（或直接下拉控制中心添加 **「小窗外点关闭」** 快捷磁贴一键启停）。

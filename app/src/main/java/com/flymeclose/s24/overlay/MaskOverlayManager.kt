@@ -27,6 +27,7 @@ import com.flymeclose.s24.shizuku.ShizukuFreeformClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.lang.reflect.Field
 import java.util.EnumMap
 import kotlin.math.roundToInt
 
@@ -64,6 +65,9 @@ class MaskOverlayManager(
 
     private var activeTaskId: Int = -1
     private val cooldownTracker = CloseCooldownTracker(CLOSE_COOLDOWN_MS)
+    private var lastPendingInfo: FreeformWindowInfo? = null
+    private var lastPendingSettings: OverlaySettings? = null
+    private var pendingCooldownRetry: Runnable? = null
     private var cachedOverlayGranted: Boolean = Settings.canDrawOverlays(appContext)
     private var lastOverlayPermCheckMs: Long = SystemClock.uptimeMillis()
 
@@ -97,10 +101,19 @@ class MaskOverlayManager(
 
     fun clearCloseCooldown(taskId: Int) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
+            cancelCooldownRetry()
             cooldownTracker.clear(taskId)
         } else {
-            mainHandler.post { cooldownTracker.clear(taskId) }
+            mainHandler.post {
+                cancelCooldownRetry()
+                cooldownTracker.clear(taskId)
+            }
         }
+    }
+
+    private fun cancelCooldownRetry() {
+        pendingCooldownRetry?.let { mainHandler.removeCallbacks(it) }
+        pendingCooldownRetry = null
     }
 
     private fun hasOverlayPermission(nowMs: Long): Boolean {
@@ -115,6 +128,7 @@ class MaskOverlayManager(
     }
 
     private fun updateOnMain(info: FreeformWindowInfo, settings: OverlaySettings) {
+        cancelCooldownRetry()
         doubleTapToClose = settings.doubleTapToClose
         hapticFeedbackEnabled = settings.hapticFeedbackEnabled
 
@@ -127,10 +141,29 @@ class MaskOverlayManager(
             hideAllInternal(appContext.getString(R.string.mask_status_no_freeform))
             return
         }
-        if (cooldownTracker.isInCooldown(info.taskId, now)) {
-            hideAllInternal(appContext.getString(R.string.mask_status_cooldown, info.taskId))
+        val remainingCooldownMs = cooldownTracker.remainingMs(info.taskId, now)
+        if (remainingCooldownMs > 0L) {
+            hideAllInternal(
+                reason = appContext.getString(R.string.mask_status_cooldown, info.taskId),
+                clearPendingCooldownState = false
+            )
+            lastPendingInfo = info
+            lastPendingSettings = settings
+            val expectedTaskId = info.taskId
+            val retry = Runnable {
+                pendingCooldownRetry = null
+                val latestInfo = lastPendingInfo ?: return@Runnable
+                val latestSettings = lastPendingSettings ?: return@Runnable
+                if (latestInfo.hasFreeform && latestInfo.taskId == expectedTaskId) {
+                    updateOnMain(latestInfo, latestSettings)
+                }
+            }
+            pendingCooldownRetry = retry
+            mainHandler.postDelayed(retry, remainingCooldownMs + COOLDOWN_RETRY_BUFFER_MS)
             return
         }
+        lastPendingInfo = info
+        lastPendingSettings = settings
         if (settings.pauseOnMultiFreeform && info.inScreenFreeformCount >= 2) {
             hideAllInternal(
                 appContext.getString(R.string.mask_status_multi_freeform, info.inScreenFreeformCount),
@@ -321,7 +354,16 @@ class MaskOverlayManager(
         }
     }
 
-    private fun hideAllInternal(reason: String, pauseReason: MaskPauseReason = MaskPauseReason.NONE) {
+    private fun hideAllInternal(
+        reason: String,
+        pauseReason: MaskPauseReason = MaskPauseReason.NONE,
+        clearPendingCooldownState: Boolean = true
+    ) {
+        cancelCooldownRetry()
+        if (clearPendingCooldownState) {
+            lastPendingInfo = null
+            lastPendingSettings = null
+        }
         doubleTapGate.reset()
         if (views.isEmpty() &&
             activeTaskId == -1 &&
@@ -375,7 +417,25 @@ class MaskOverlayManager(
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             fitInsetsTypes = 0
             isFitInsetsIgnoringVisibility = true
+            windowAnimations = 0
+            applyNoMoveAnimationFlag(this)
             title = "FlymeCloseMask_${slot.name}"
+        }
+    }
+
+    private fun applyNoMoveAnimationFlag(params: WindowManager.LayoutParams) {
+        if (!privateFlagsProbeDone) {
+            privateFlagsProbeDone = true
+            privateFlagsField = runCatching {
+                WindowManager.LayoutParams::class.java.getDeclaredField("privateFlags").apply {
+                    isAccessible = true
+                }
+            }.getOrNull()
+        }
+        val field = privateFlagsField ?: return
+        runCatching {
+            val current = field.getInt(params)
+            field.setInt(params, current or PRIVATE_FLAG_NO_MOVE_ANIMATION)
         }
     }
 
@@ -414,13 +474,15 @@ class MaskOverlayManager(
                             )
                             return true
                         }
-                        performDismissHaptic(v)
                         cooldownTracker.markClosed(tap.taskId, nowMs)
+                        // Dispatch the dismiss Binder IPC before removing 4 mask views so system_server
+                        // starts tearing down/minimizing the task in parallel without waiting ~15-20ms.
+                        onOutsideTapClose(tap.taskId)
+                        performDismissHaptic(v)
                         ShizukuFreeformClient.appendClientLog(
                             "Mask($slotLabel) clean tap (${tap.elapsedMs}ms, d=${tap.distancePx}px) -> dismiss taskId=${tap.taskId}"
                         )
                         hideAllInternal(appContext.getString(R.string.mask_status_dismissing))
-                        onOutsideTapClose(tap.taskId)
                     }
                     return true
                 }
@@ -452,7 +514,15 @@ class MaskOverlayManager(
         private const val DEBUG_RED_COLOR = 0x33FF0000
         private const val MAX_TAP_DURATION_MS = MaskTapGestureRecognizer.DEFAULT_MAX_TAP_DURATION_MS
         private const val CLOSE_COOLDOWN_MS = CloseCooldownTracker.DEFAULT_CLOSE_COOLDOWN_MS
+        private const val COOLDOWN_RETRY_BUFFER_MS = 15L
         private const val OVERLAY_PERM_RECHECK_MS = 5000L
         private const val IME_SAFETY_BUFFER_DP = 10
+        private const val PRIVATE_FLAG_NO_MOVE_ANIMATION = 0x00000040
+
+        @Volatile
+        private var privateFlagsProbeDone = false
+
+        @Volatile
+        private var privateFlagsField: Field? = null
     }
 }

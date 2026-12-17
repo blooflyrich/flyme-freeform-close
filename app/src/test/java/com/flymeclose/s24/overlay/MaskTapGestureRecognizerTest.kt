@@ -80,6 +80,20 @@ class MaskTapGestureRecognizerTest {
     }
 
     @Test
+    fun closeCooldownTrackerReportsRemainingMsAccurately() {
+        val tracker = CloseCooldownTracker(cooldownMs = 450L)
+        tracker.markClosed(taskId = 77, nowMs = 1000L)
+
+        assertEquals(450L, tracker.remainingMs(taskId = 77, nowMs = 1000L))
+        assertEquals(1L, tracker.remainingMs(taskId = 77, nowMs = 1449L))
+        assertEquals(0L, tracker.remainingMs(taskId = 77, nowMs = 1450L))
+        assertEquals(0L, tracker.remainingMs(taskId = 88, nowMs = 1100L))
+
+        tracker.clear(taskId = 77)
+        assertEquals(0L, tracker.remainingMs(taskId = 77, nowMs = 1100L))
+    }
+
+    @Test
     fun doubleTapGateRequiresSecondTapWithinTimeoutSlopAndSameTask() {
         val gate = DoubleTapGate(doubleTapSlopPx = 80f, doubleTapTimeoutMs = 350L)
 

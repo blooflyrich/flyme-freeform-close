@@ -64,6 +64,7 @@ class FreeformUserService : IFreeformService.Stub() {
     private var debouncedFuture: ScheduledFuture<*>? = null
     private var delayedRefreshFuture: ScheduledFuture<*>? = null
     private var postMountOverlayFuture: ScheduledFuture<*>? = null
+    private var postMountImeFuture: ScheduledFuture<*>? = null
     private var pollFuture: ScheduledFuture<*>? = null
     private var imeFastTickCount: Int = 0
     private var openingRecheckAttempts: Int = 0
@@ -109,6 +110,7 @@ class FreeformUserService : IFreeformService.Stub() {
         runCatching { debouncedFuture?.cancel(false) }
         runCatching { delayedRefreshFuture?.cancel(false) }
         runCatching { postMountOverlayFuture?.cancel(false) }
+        runCatching { postMountImeFuture?.cancel(false) }
         taskStackBridge.unregister(::log)
         imeProbe.shutdown()
         overlayRestrictionProbe.shutdown()
@@ -175,6 +177,8 @@ class FreeformUserService : IFreeformService.Stub() {
                 delayedRefreshFuture = null
                 postMountOverlayFuture?.cancel(false)
                 postMountOverlayFuture = null
+                postMountImeFuture?.cancel(false)
+                postMountImeFuture = null
                 taskStackRefreshPending.set(false)
                 scheduledPollIntervalMs = -1L
                 edgeDockWakeUntilNs = 0L
@@ -282,6 +286,16 @@ class FreeformUserService : IFreeformService.Stub() {
                 refreshStateInternal(forceBroadcast = false, reason = "postMountOverlayCheck")
             }
         }, POST_MOUNT_OVERLAY_CHECK_DELAY_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun schedulePostMountImeCheck() {
+        if (destroyed || pollingPaused) return
+        postMountImeFuture?.cancel(false)
+        postMountImeFuture = executor.schedule({
+            if (!destroyed && !pollingPaused) {
+                refreshStateInternal(forceBroadcast = false, reason = "postMountImeCheck")
+            }
+        }, POST_MOUNT_IME_CHECK_DELAY_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun scheduleNextPoll() {
@@ -398,15 +412,30 @@ class FreeformUserService : IFreeformService.Stub() {
             snap.effectiveBounds,
             snap.screenWidth
         )
-        val ime = if (snap != null && !isEdgeDocked) {
-            preProbedIme ?: imeProbe.probeIme(::log)
-        } else {
-            ImeProbeResult()
-        }
-
         val previous = lastSnapshot
         val wasActive = previous.hasFreeform
         val wasEdgeDocked = lastIsEdgeDocked
+        val ime = if (snap != null && !isEdgeDocked) {
+            if (preProbedIme != null) {
+                preProbedIme
+            } else if (shouldUseFastImeProbeOnMount(wasActive, wasEdgeDocked, reason)) {
+                val fastIme = imeProbe.probeImeFastPathOnly(::log)
+                if (fastIme != null) {
+                    postMountImeFuture?.cancel(false)
+                    postMountImeFuture = null
+                    fastIme
+                } else {
+                    schedulePostMountImeCheck()
+                    ImeProbeResult()
+                }
+            } else {
+                imeProbe.probeIme(::log)
+            }
+        } else {
+            postMountImeFuture?.cancel(false)
+            postMountImeFuture = null
+            ImeProbeResult()
+        }
         val nowNs = System.nanoTime()
         val restriction = if (snap != null && !isEdgeDocked) {
             val bgKey = "${snap.taskId}|${selection.topBackgroundPackage}|${selection.visibleBackgroundPackages.joinToString(",")}"
@@ -496,13 +525,17 @@ class FreeformUserService : IFreeformService.Stub() {
         lastSnapshot = info
         lastIsEdgeDocked = isEdgeDocked
 
-        if (snap == null && selection.hasOpeningFreeform && openingRecheckAttempts < MAX_OPENING_RECHECK_ATTEMPTS) {
-            openingRecheckAttempts++
-            scheduleDelayedRefreshLocked("openingTransitionWatch", OPENING_TRANSITION_RECHECK_MS)
+        if (snap == null && selection.hasOpeningFreeform) {
+            if (reason == "openingTransitionWatch") {
+                openingRecheckAttempts++
+            }
+            if (openingRecheckAttempts < MAX_OPENING_RECHECK_ATTEMPTS) {
+                scheduleDelayedRefreshLocked("openingTransitionWatch", OPENING_TRANSITION_RECHECK_MS)
+            }
         } else {
             openingRecheckAttempts = 0
             if (snap != null && !snap.visible && snap.visibleRequested &&
-                reason != "postOpeningSettle" && reason != "postDismissTask"
+                reason != "postOpeningSettle" && reason != "postDismissTask" && reason != "postMountImeCheck"
             ) {
                 scheduleDelayedRefreshLocked("postOpeningSettle", OPENING_SETTLE_DELAY_MS)
             }
@@ -625,12 +658,24 @@ class FreeformUserService : IFreeformService.Stub() {
         internal const val IME_STABLE_POLL_MS = 220L
         private const val IME_FULL_REFRESH_MODULO = 5
         private const val TASK_STACK_DEBOUNCE_ACTIVE_MS = 35L
-        private const val TASK_STACK_DEBOUNCE_IDLE_MS = 25L
-        private const val OPENING_TRANSITION_RECHECK_MS = 65L
+        private const val TASK_STACK_DEBOUNCE_IDLE_MS = 12L
+        private const val OPENING_TRANSITION_RECHECK_MS = 35L
         private const val OPENING_SETTLE_DELAY_MS = 180L
-        private const val MAX_OPENING_RECHECK_ATTEMPTS = 8
-        private const val POST_MOUNT_OVERLAY_CHECK_DELAY_MS = 220L
+        private const val MAX_OPENING_RECHECK_ATTEMPTS = 12
+        private const val POST_MOUNT_IME_CHECK_DELAY_MS = 65L
+        private const val POST_MOUNT_OVERLAY_CHECK_DELAY_MS = 480L
         internal const val RESTRICTED_RECHECK_INTERVAL_NS = 1_500_000_000L
+
+        internal fun shouldUseFastImeProbeOnMount(
+            wasActive: Boolean,
+            wasEdgeDocked: Boolean,
+            reason: String
+        ): Boolean {
+            if (reason == "postMountImeCheck" || reason == "queryCurrentState") {
+                return false
+            }
+            return !wasActive || wasEdgeDocked || reason == "resume"
+        }
 
         internal fun resolveRestrictionProbeAction(
             wasActive: Boolean,

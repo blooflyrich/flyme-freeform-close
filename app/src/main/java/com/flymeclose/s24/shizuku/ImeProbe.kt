@@ -84,6 +84,43 @@ class ImeProbe {
         }
     }
 
+    /**
+     * Non-blocking IME check for mount critical path: uses direct IInputMethodManager reflection
+     * (<1ms) and returns null whenever a pipe-backed IBinder.dump() would be required.
+     */
+    fun probeImeFastPathOnly(log: (String) -> Unit): ImeProbeResult? {
+        ensureInitialized(log)
+        val proxy = immProxy ?: return null
+        val method = visibleHeightMethod ?: return null
+        if (visibleHeightBlocked) return null
+        val heightResult = runCatching {
+            val res = if (visibleHeightArgCount == 1) {
+                method.invoke(proxy, 0)
+            } else {
+                method.invoke(proxy)
+            }
+            (res as? Int) ?: 0
+        }
+        if (heightResult.isSuccess) {
+            val h = heightResult.getOrDefault(0)
+            if (h <= 0) {
+                resetCache()
+                return ImeProbeResult(
+                    visible = false,
+                    height = 0,
+                    bounds = Rect(),
+                    source = "IMM.getVisibleHeight(0)"
+                )
+            }
+            // IME appears visible; let async full probe resolve exact display/window bounds.
+            return null
+        }
+        val cause = heightResult.exceptionOrNull()?.cause ?: heightResult.exceptionOrNull()
+        visibleHeightBlocked = true
+        log("IMM.getInputMethodWindowVisibleHeight blocked, switching to IBinder.dump fallback: ${cause?.javaClass?.simpleName}: ${cause?.message}")
+        return null
+    }
+
     fun probeIme(log: (String) -> Unit): ImeProbeResult {
         ensureInitialized(log)
 

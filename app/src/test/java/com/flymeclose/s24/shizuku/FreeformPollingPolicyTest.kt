@@ -375,5 +375,62 @@ class FreeformPollingPolicyTest {
                 elapsedSinceLastProbeNs = 1_500_000_000L
             )
         )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.SKIP,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "postMountImeCheck",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 65_000_000L
+            )
+        )
+    }
+
+    @Test
+    fun usesFastImeProbeOnlyOnInitialMountOrResume() {
+        assertTrue(
+            FreeformUserService.shouldUseFastImeProbeOnMount(
+                wasActive = false,
+                wasEdgeDocked = false,
+                reason = "TaskStackListener(tx=10)"
+            )
+        )
+        assertTrue(
+            FreeformUserService.shouldUseFastImeProbeOnMount(
+                wasActive = true,
+                wasEdgeDocked = true,
+                reason = "poll"
+            )
+        )
+        assertTrue(
+            FreeformUserService.shouldUseFastImeProbeOnMount(
+                wasActive = true,
+                wasEdgeDocked = false,
+                reason = "resume"
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldUseFastImeProbeOnMount(
+                wasActive = true,
+                wasEdgeDocked = false,
+                reason = "poll"
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldUseFastImeProbeOnMount(
+                wasActive = false,
+                wasEdgeDocked = false,
+                reason = "postMountImeCheck"
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldUseFastImeProbeOnMount(
+                wasActive = false,
+                wasEdgeDocked = false,
+                reason = "queryCurrentState"
+            )
+        )
     }
 }
