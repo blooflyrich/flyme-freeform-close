@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（`v1.5.2` 已提交并发布 Tag `v1.5.2`，已推送至 GitHub 触发 Release 构建）
-- **当前版本**：`v1.5.2`（`versionCode = 12`，`versionName = "1.5.2"`）
+- **Git 分支与版本**：`main`（`v1.6.0` 已提交并发布 Tag `v1.6.0`，已推送至 GitHub 触发 Release 构建）
+- **当前版本**：`v1.6.0`（`versionCode = 13`，`versionName = "1.6.0"`）
 - **更新时间**：`2026-12-17`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,598,505` 字节 / 约 `2.48 MB`）
-- **验证状态**：13 个单测套件共 51 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.5.2 (versionCode=12)` 并完成冷启动延迟与回归实机验收**。
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,693,957` 字节 / 约 `2.57 MB`）
+- **验证状态**：15 个单测套件共 58 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB `install -r` 覆盖升级到 `v1.6.0 (versionCode=13)` 并完成在屏检查更新、切换渠道弹窗、单实例进程与小窗外点关闭回归实机验收**。
 
 ---
 
@@ -24,10 +24,27 @@
 | `v1.5.0` | `4143dac`（已提交，Tag `v1.5.0`） | 外点动作 3 选 1（彻底关闭 / `moveTaskToBack` 退后台 / `minimizeTaskById` 收起悬浮图标）、轻震反馈开关、双击外部防误触（`DoubleTapGate`）、系统受保护窗口遮罩隐藏感知（`OverlayRestrictionProbe` + 状态卡片）、内置 FAQ 弹窗、全量中英文国际化（清理 `phase2_banner_*`）及 DeX/多屏边界诊断增强。 |
 | `v1.5.1` | `5afcb41`（已提交，Tag `v1.5.1`） | 修复全面屏隐藏手势提示条模式下 `mandatorySystemGestures.bottom` 导致底部 `117px` 遮罩盲区（大尺寸小窗点击底栏穿透不关闭），补充回归单测并实机验证底栏拦截与上滑回桌面手势均正常。 |
 | `v1.5.2` | 已提交（Tag `v1.5.2`） | 消除开小窗挂载延迟（移除首次挂载前 `window windows` 同步阻塞、收紧 `ITaskStackListener` 闲置防抖至 `25ms`、识别开窗过渡态 `isVisibleRequested`）并补全受限窗口同包状态刷新与诊断日志。 |
+| `v1.6.0` | 已提交（Tag `v1.6.0`） | 应用内检查更新、可选下载渠道（GitHub 直连 / 自定义 HTTPS 镜像 / 浏览器打开）、SHA-256 与包名校验以及 `FileProvider` 系统安装器自更新闭环。 |
 
 ---
 
-## 3. `v1.5.2` 已完成改动清单（已提交并发布）
+## 3. `v1.6.0` 已完成改动清单（已提交并发布）
+
+1. **权限、`FileProvider` 与权限跳转（`AndroidManifest.xml`、`update_file_paths.xml`、`PermissionHelper.kt`）**：
+   - 新增 `INTERNET`、`REQUEST_INSTALL_PACKAGES` 权限及 `androidx.core.content.FileProvider`（`${applicationId}.fileprovider`，映射 `cache/updates/`）；
+   - `PermissionHelper` 新增 `createUnknownAppSourcesIntent(context)`（不改动现有 `4/4` 权限卡统计，仅在触发安装前引导开启「安装未知应用」）。
+2. **零新增依赖纯 Kotlin 更新核心（`MinimalJsonParser.kt`、`UpdateModels.kt`、`UpdateVersionComparator.kt`、`ReleaseUpdateParser.kt`、`AppUpdateManager.kt`）**：
+   - 编写无反射、纯 Kotlin RFC 8259 解析器 `MinimalJsonParser`，保证在 R8 混淆与本地 JVM 单测（`org.json` 被 stub 场景）行为一致；
+   - `AppUpdateManager` 实现 GitHub Releases API → GitHub Web `/releases/latest` 302 重定向回退 → 自定义 HTTPS 镜像回退检查；流式下载到 `.apk.part`（强制 `https://`、拒绝 `text/html` 错误页、限制 5 跳 HTTPS 重定向与 50 MB 上限），校对 Release Body 中的 SHA-256 与 `PackageManager.getPackageArchiveInfo` 包名一致后原子重命名为 `.apk` 并通过 `FileProvider` 拉起系统安装器；启动时异步清理旧版本及残留 `.part` 缓存。
+3. **设置持久化、双语弹窗与首页交互集成（`OverlaySettingsRepository.kt`、`strings.xml`、`values-zh-rCN/strings.xml`、`dialog_update.xml`、`dialog_update_channel.xml`、`UpdateDialog.kt`、`UpdateChannelDialog.kt`、`activity_main.xml`、`MainActivity.kt`）**：
+   - `OverlaySettingsRepository` 新增 `autoCheckUpdates`（默认开启，24 小时静默节流）、`updateChannel`、`customUpdateMirror` 与 `lastUpdateCheckMs`；
+   - 首页新增顶部新版提示横幅（Card 1 内 `layoutUpdateBanner`）与底部「应用更新」卡片（Card 5 `cardUpdates`），并完善 `UpdateDialog`（异步缓存核验、实时下载进度/取消、浏览打开兜底）与 `UpdateChannelDialog`（GitHub 直连 / 自定义 HTTPS 镜像主机校验）、`onResume` 授权未知来源后自动续装闭环及完整 1:1 中英文文案。
+4. **单元测试与版本号升级（`UpdateVersionComparatorTest.kt`、`ReleaseUpdateParserTest.kt`、`app/build.gradle.kts`）**：
+   - 新增 7 项单元测试（版本比较、`MinimalJsonParser` / `ReleaseUpdateParser`、SHA-256 提取、无 APK 异常及 HTTPS 镜像校验与拼接）；升级至 `versionCode = 13`、`versionName = "1.6.0"`。
+
+---
+
+## 4. `v1.5.2` 已完成改动清单（归档）
 
 1. **移除首次挂遮罩前的同步 `window windows` 阻塞并完善同包状态刷新（`FreeformUserService.kt`）**：
    - 将 `refreshStateInternal()` 中的 `OverlayRestrictionProbe` 触发决策抽离为 `resolveRestrictionProbeAction()`：新小窗出现、贴边返回、亮屏恢复、后台包切换或同包内收到 `TaskStackListener` 回调时直接返回当前快照触发即时挂罩（`DEFER_ASYNC`），将耗时约 `237–269ms` 的 `186KB` 全量 `window windows` 转储完全异步延后至挂罩后 `220ms` `postMountOverlayCheck`；受限状态下定期轮询按 `1500ms` 节流复检（`PROBE_NOW`）以便收银台等同任务/同包内弹层关闭后稳定恢复，并在 `Detected Freeform` 诊断日志记录 `overlayHiddenBy=` 与 `opening=true`；
@@ -39,7 +56,7 @@
 
 ---
 
-## 4. `v1.5.1` 已完成改动清单（归档）
+## 5. `v1.5.1` 已完成改动清单（归档）
 
 1. **修复全面屏无手势提示条模式下底部 `117px` 遮罩盲区（`MaskOverlayManager.kt`）**：
    - 实机复现 B 站上小窗打开豆包（`[61, 130 - 1454, 2887]`）点击底栏穿透问题：One UI `NavigationBarModeGesturalNoHint` 下 `WindowInsets.Type.navigationBars().bottom` 为 `0px`，而 `mandatorySystemGestures().bottom` 为 `117px`（`y = 3003..3120`），导致 `FlymeCloseMask_BOTTOM` 在 `y = 3003` 被截断、底层底栏文字区域直接穿透；
@@ -49,7 +66,7 @@
 
 ---
 
-## 5. `v1.5.0` 已完成改动清单（归档）
+## 6. `v1.5.0` 已完成改动清单（归档）
 
 1. **三种外点关闭动作实机调研与落地（`OverlaySettingsRepository.kt`、`IFreeformService.aidl`、`FreeformProbeEngine.kt`、`FreeformUserService.kt`、`ShizukuFreeformClient.kt`）**：
    - 实机反汇编 S24U Android 16 `/system/framework/services.jar` 与 `com.android.shell`（UID 2000）权限确认：`IActivityManager.moveTaskToBack(int, boolean)` 仅校验 `REORDER_TASKS`，`IActivityTaskManager.getMultiTaskingBinder().minimizeTaskById(int)` 仅校验 `MANAGE_ACTIVITY_TASKS`，UID 2000 均默认持有；
@@ -70,7 +87,7 @@
 
 ---
 
-## 6. `v1.4.0` 已完成改动清单（归档）
+## 7. `v1.4.0` 已完成改动清单（归档）
 
 1. **应用排除列表 / 白名单（`AndroidManifest.xml`、`OverlaySettingsRepository.kt`、`AppWhitelistDialog.kt`、`dialog_app_whitelist.xml`、`item_app_whitelist.xml`、`MaskOverlayManager.kt`）**：
    - `AndroidManifest.xml` 仅声明 `<queries>`（`MAIN/LAUNCHER` 与 `moe.shizuku.privileged.api`），不申请 `QUERY_ALL_PACKAGES`；
@@ -89,7 +106,7 @@
 
 ---
 
-## 7. `v1.3.0` 已完成改动清单（归档）
+## 8. `v1.3.0` 已完成改动清单（归档）
 
 1. **Release 签名框架与 CI 质量门禁（`app/build.gradle.kts`、`.gitignore`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`）**：
    - 支持本地 `keystore.properties` 或 CI Secrets（`RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`）固定签名，未配置密钥时平滑回退 `debug.keystore`；
@@ -110,7 +127,7 @@
 
 ---
 
-## 8. `v1.2.2` 已完成改动清单（归档）
+## 9. `v1.2.2` 已完成改动清单（归档）
 
 ### 1. 遮罩层 GPU / 图层优化与 Android 16 实机审计（`MaskOverlayManager.kt`、`MaskGeometryCalculator.kt`）
 - **1A（`WILL_NOT_DRAW` 修复）**：`applyMaskBackground` 透明态执行 `background = null; setWillNotDraw(true)`，调试红罩执行 `setBackgroundColor(bgColor); setWillNotDraw(false)`；实机 `SurfaceFlinger` 验证 `frame=1`（挂载后零重绘）。
@@ -151,7 +168,21 @@
 
 ---
 
-## 9. 测试与 S24 Ultra 实机验收记录
+## 10. 测试与 S24 Ultra 实机验收记录
+
+### `v1.6.0` 构建与单测验证（`2026-12-17`）
+- **执行命令**：`.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --no-daemon`（全 D 盘构建，`C:\Users\lanxi\.gradle` 未创建）
+- **单元测试**：全绿通过，**15 个测试套件共 58 项单测 0 失败**（0 errors、0 skipped）：
+  - `UpdateVersionComparatorTest`：3 项（`v1.6.0` 新增）
+  - `ReleaseUpdateParserTest`：4 项（`v1.6.0` 新增）
+  - 其余 13 个测试套件共 51 项继续全绿通过
+- **Lint 门禁**：`:app:lintDebug` 与 `:app:lintRelease` 均 **0 errors**。
+- **构建产物**：Release APK 输出至 `app/build/outputs/apk/release/app-release.apk`（`2,693,957` 字节 / 约 `2.57 MB`）。
+
+### `v1.6.0` S24 Ultra（Android 16）无线 ADB 实机验收（`2026-12-17`）
+- **覆盖升级与单实例**：`adb install -r app/build/outputs/apk/release/app-release.apk` 成功（`versionCode=13`、`versionName=1.6.0`），确认 `INTERNET`、`REQUEST_INSTALL_PACKAGES` 与 `com.flymeclose.s24.fileprovider` 注册正常；清理覆盖升级前遗留的旧版 `:freeform_probe` 后确认单实例 `com.flymeclose.s24`（`PID 11471`）与单实例 `:freeform_probe`（`PID 11539`）。
+- **首页「应用更新」卡片与在线检查更新**：`uiautomator dump` 验证 Card 5 显示「当前版本：v1.6.0 (13)」与「更新渠道：GitHub 直连」；原地点击「检查更新」后无需重进界面即自动从检查态更新为「已是最新版本 (v1.5.2)」；「切换渠道」弹窗正常展示 `GitHub 直连（推荐）` 与 `自定义 HTTPS 加速镜像`；`logcat` 无崩溃异常。
+- **小窗外点关闭回归**：启动 `org.breezyweather` 自由小窗（`--windowingMode 5`），点击外部区域后小窗正常关闭，随后返回桌面收尾。
 
 ### `v1.5.2` 构建与单测验证（`2026-12-17`）
 - **执行命令**：`.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease --no-daemon`（全 D 盘构建，`C:\Users\lanxi\.gradle` 未创建）
@@ -265,17 +296,18 @@
 
 ---
 
-## 10. 待办与后续规划
+## 11. 待办与后续规划
 
 - [x] 完成 `v1.3.0` 代码、测试、Lint 门禁、签名框架、`ROADMAP.md` 固化与无线 ADB 实机安装验收
 - [x] 完成 `v1.4.0` 白名单、多小窗共存暂停、系统栏避让、主界面重构与 S24 Ultra 实机验收
 - [x] 完成 `v1.5.0` 三种关闭动作、轻震反馈、双击防误触、受保护窗口提示、内置 FAQ、全量中英文国际化、DeX 边界调研与 S24 Ultra 实机验收
 - [x] 完成 `v1.5.1` 全面屏无手势提示条底部遮罩盲区修复、回归单测与 S24 Ultra 实机验收
 - [x] 完成 `v1.5.2` 开小窗挂载延迟优化、回归单测与 S24 Ultra 实机验收（已提交并推送 `v1.5.2`）
+- [x] 完成 `v1.6.0` 应用内检查更新、下载渠道、校验与安装验收（已提交并推送 `v1.6.0`）
 
 ---
 
-## 11. 构建与实机覆盖安装约定
+## 12. 构建与实机覆盖安装约定
 
 - **构建环境**：JDK 17、Android SDK（`compileSdk = 35`、`minSdk = 33`）。
 - **验证命令**：`./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon`。

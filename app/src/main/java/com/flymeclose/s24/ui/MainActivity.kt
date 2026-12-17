@@ -18,6 +18,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.flymeclose.s24.BuildConfig
 import com.flymeclose.s24.R
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.data.DismissAction
@@ -28,12 +29,19 @@ import com.flymeclose.s24.overlay.MaskPauseReason
 import com.flymeclose.s24.service.FreeformGuardService
 import com.flymeclose.s24.shizuku.ServiceConnectionState
 import com.flymeclose.s24.shizuku.ShizukuFreeformClient
+import com.flymeclose.s24.update.AppUpdateManager
+import com.flymeclose.s24.update.ReleaseInfo
+import com.flymeclose.s24.update.UpdateChannel
+import com.flymeclose.s24.update.UpdateCheckResult
+import com.flymeclose.s24.update.UpdateErrorReason
 import com.flymeclose.s24.util.PermissionHelper
 import com.flymeclose.s24.util.ShizukuStatus
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -46,11 +54,18 @@ class MainActivity : AppCompatActivity() {
     private var updatingAutoStartSwitch = false
     private var updatingDebugSwitch = false
     private var updatingSliders = false
+    private var updatingAutoCheckUpdatesSwitch = false
 
     private var permissionsExpanded = true
     private var userToggledPermissions = false
     private var devDiagnosticsExpanded = false
     private var lastNotificationPromptMs = 0L
+
+    private var latestAvailableRelease: ReleaseInfo? = null
+    private var latestUpdateCheckResult: UpdateCheckResult? = null
+    private var updateCheckJob: Job? = null
+    private var isCheckingUpdates = false
+    private var pendingInstallApkFile: File? = null
 
     private val appLabelCache = HashMap<String, String>()
 
@@ -80,6 +95,10 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         observeClientFlows()
         renderDevDiagnosticsVisibility()
+        lifecycleScope.launch(Dispatchers.IO) {
+            AppUpdateManager.cleanupStaleUpdates(applicationContext, BuildConfig.VERSION_NAME)
+        }
+        maybeAutoCheckUpdates()
     }
 
     override fun onStart() {
@@ -93,6 +112,13 @@ class MainActivity : AppCompatActivity() {
         FreeformGuardService.syncScreenStateIfRunning()
         ShizukuFreeformClient.evaluateConnectionState()
         ShizukuFreeformClient.tryAutoStartGuardIfEligible("main_resume")
+        val pendingApk = pendingInstallApkFile
+        if (pendingApk != null && packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkFile = null
+            if (pendingApk.exists()) {
+                launchApkInstaller(pendingApk)
+            }
+        }
     }
 
     override fun onStop() {
@@ -347,6 +373,27 @@ class MainActivity : AppCompatActivity() {
         binding.btnClearLogs.setOnClickListener {
             ShizukuFreeformClient.clearLogs()
         }
+
+        binding.btnBannerViewUpdate.setOnClickListener {
+            latestAvailableRelease?.let(::openUpdateDialog)
+        }
+
+        binding.tvUpdateStatus.setOnClickListener {
+            latestAvailableRelease?.let(::openUpdateDialog)
+        }
+
+        binding.switchAutoCheckUpdates.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingAutoCheckUpdatesSwitch) return@setOnCheckedChangeListener
+            OverlaySettingsRepository.setAutoCheckUpdates(isChecked)
+        }
+
+        binding.btnCheckUpdate.setOnClickListener {
+            triggerUpdateCheck(manual = true)
+        }
+
+        binding.btnSwitchChannel.setOnClickListener {
+            openUpdateChannelDialog()
+        }
     }
 
     private fun showDismissActionDialog() {
@@ -440,6 +487,11 @@ class MainActivity : AppCompatActivity() {
         updatingAutoStartSwitch = true
         binding.switchAutoStartShizuku.isChecked = settings.autoStartOnShizukuReady
         updatingAutoStartSwitch = false
+
+        updatingAutoCheckUpdatesSwitch = true
+        binding.switchAutoCheckUpdates.isChecked = settings.autoCheckUpdates
+        updatingAutoCheckUpdatesSwitch = false
+        renderUpdateSection(settings)
 
         updatingDebugSwitch = true
         binding.switchDebugRed.isChecked = settings.debugRedOverlay
@@ -739,8 +791,175 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun maybeAutoCheckUpdates() {
+        val settings = OverlaySettingsRepository.settings.value
+        if (!settings.autoCheckUpdates) return
+        if (settings.updateChannel == UpdateChannel.CUSTOM_MIRROR &&
+            !AppUpdateManager.isValidHttpsUrl(settings.customUpdateMirror)
+        ) {
+            return
+        }
+        val elapsedMs = System.currentTimeMillis() - settings.lastUpdateCheckMs
+        if (elapsedMs < AUTO_UPDATE_INTERVAL_MS) return
+        triggerUpdateCheck(manual = false)
+    }
+
+    private fun triggerUpdateCheck(manual: Boolean) {
+        if (isCheckingUpdates || updateCheckJob?.isActive == true) return
+        val settings = OverlaySettingsRepository.settings.value
+        val channelName = channelDisplayName(settings)
+        isCheckingUpdates = true
+        binding.btnCheckUpdate.isEnabled = false
+        binding.tvUpdateStatus.text = getString(R.string.update_status_checking, channelName)
+
+        updateCheckJob = lifecycleScope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    AppUpdateManager.checkLatestUpdate(
+                        context = applicationContext,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        channel = settings.updateChannel,
+                        customMirror = settings.customUpdateMirror
+                    )
+                }
+            } finally {
+                isCheckingUpdates = false
+                binding.btnCheckUpdate.isEnabled = true
+            }
+            latestUpdateCheckResult = result
+            if (result is UpdateCheckResult.UpdateAvailable) {
+                latestAvailableRelease = result.release
+            } else if (result is UpdateCheckResult.UpToDate) {
+                latestAvailableRelease = null
+            }
+            if (result is UpdateCheckResult.UpdateAvailable || result is UpdateCheckResult.UpToDate) {
+                OverlaySettingsRepository.setLastUpdateCheckMs(System.currentTimeMillis())
+            }
+            renderUpdateSection(OverlaySettingsRepository.settings.value)
+            if (manual && result is UpdateCheckResult.UpdateAvailable) {
+                openUpdateDialog(result.release)
+            }
+        }
+    }
+
+    private fun renderUpdateSection(settings: OverlaySettings) {
+        binding.tvCurrentVersion.text = getString(
+            R.string.label_current_version_value,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE
+        )
+        val channelName = channelDisplayName(settings)
+        binding.tvUpdateChannel.text = getString(R.string.label_update_channel, channelName)
+
+        val available = latestAvailableRelease
+        if (available != null) {
+            binding.layoutUpdateBanner.visibility = View.VISIBLE
+            binding.tvUpdateBannerTitle.text = getString(R.string.banner_update_title, available.tagName)
+            binding.tvUpdateBannerDesc.text = getString(
+                R.string.banner_update_summary,
+                BuildConfig.VERSION_NAME,
+                channelName
+            )
+        } else {
+            binding.layoutUpdateBanner.visibility = View.GONE
+        }
+
+        if (isCheckingUpdates) {
+            binding.tvUpdateStatus.text = getString(R.string.update_status_checking, channelName)
+            return
+        }
+
+        binding.tvUpdateStatus.text = when (val result = latestUpdateCheckResult) {
+            null -> getString(R.string.update_status_idle)
+            is UpdateCheckResult.UpToDate ->
+                getString(R.string.update_status_up_to_date, result.latestTagName)
+            is UpdateCheckResult.UpdateAvailable ->
+                getString(R.string.update_status_available, result.release.tagName)
+            is UpdateCheckResult.Error -> when (result.reason) {
+                UpdateErrorReason.NETWORK ->
+                    getString(R.string.update_status_error_network, result.detail.ifBlank { "I/O" })
+                UpdateErrorReason.MIRROR_NOT_CONFIGURED ->
+                    getString(R.string.update_status_error_mirror_empty)
+                UpdateErrorReason.INVALID_MIRROR_URL ->
+                    getString(R.string.update_status_error_mirror_invalid)
+                UpdateErrorReason.PARSE_ERROR ->
+                    getString(R.string.update_status_error_parse)
+                UpdateErrorReason.NO_APK_ASSET ->
+                    getString(R.string.update_status_error_no_apk, result.detail)
+            }
+        }
+    }
+
+    private fun channelDisplayName(settings: OverlaySettings): String {
+        if (settings.updateChannel == UpdateChannel.CUSTOM_MIRROR) {
+            val baseLabel = getString(R.string.channel_custom_mirror)
+            val host = runCatching {
+                java.net.URL(settings.customUpdateMirror.trim()).host
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            return if (host != null) "$baseLabel ($host)" else baseLabel
+        }
+        return getString(R.string.channel_github_direct)
+    }
+
+    private fun openUpdateDialog(release: ReleaseInfo) {
+        UpdateDialog.show(
+            activity = this,
+            release = release,
+            settings = OverlaySettingsRepository.settings.value,
+            onOpenBrowser = ::openUrlInBrowser,
+            onRequestInstall = ::handleInstallRequest
+        )
+    }
+
+    private fun openUpdateChannelDialog() {
+        UpdateChannelDialog.show(
+            context = this,
+            settings = OverlaySettingsRepository.settings.value,
+            onOpenReleases = { openUrlInBrowser(AppUpdateManager.RELEASES_PAGE_URL) },
+            onSave = { channel, mirror ->
+                OverlaySettingsRepository.setUpdateChannel(channel)
+                OverlaySettingsRepository.setCustomUpdateMirror(mirror)
+            }
+        )
+    }
+
+    private fun handleInstallRequest(apkFile: File) {
+        if (!apkFile.exists()) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkFile = apkFile
+            runCatching {
+                startActivity(PermissionHelper.createUnknownAppSourcesIntent(this))
+            }.onFailure {
+                pendingInstallApkFile = null
+                Toast.makeText(this, it.message ?: "Error", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        launchApkInstaller(apkFile)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        runCatching {
+            startActivity(AppUpdateManager.buildInstallIntent(this, apkFile))
+        }.onFailure {
+            Toast.makeText(this, it.message ?: "Install error", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openUrlInBrowser(url: String) {
+        runCatching {
+            startActivity(AppUpdateManager.buildBrowserReleaseIntent(url))
+        }.onFailure {
+            Toast.makeText(this, it.message ?: "Browser error", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun copyToClipboard(label: String, text: String) {
         val cm = getSystemService(ClipboardManager::class.java)
         cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    companion object {
+        private const val AUTO_UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
     }
 }

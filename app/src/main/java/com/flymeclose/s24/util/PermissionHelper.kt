@@ -101,6 +101,13 @@ object PermissionHelper {
         )
     }
 
+    fun createUnknownAppSourcesIntent(context: Context): Intent {
+        return Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}")
+        )
+    }
+
     fun shouldRouteToNotificationSettings(
         alreadyRequested: Boolean,
         shouldShowRationale: Boolean

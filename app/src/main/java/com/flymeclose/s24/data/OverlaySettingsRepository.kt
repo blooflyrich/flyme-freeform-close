@@ -2,6 +2,7 @@ package com.flymeclose.s24.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.flymeclose.s24.update.UpdateChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +33,11 @@ data class OverlaySettings(
     val notificationPermissionRequested: Boolean = false,
     val dismissAction: DismissAction = DismissAction.REMOVE_TASK,
     val hapticFeedbackEnabled: Boolean = false,
-    val doubleTapToClose: Boolean = false
+    val doubleTapToClose: Boolean = false,
+    val autoCheckUpdates: Boolean = true,
+    val updateChannel: UpdateChannel = UpdateChannel.GITHUB_DIRECT,
+    val customUpdateMirror: String = "",
+    val lastUpdateCheckMs: Long = 0L
 ) {
     companion object {
         const val DEFAULT_FREEFORM_MARGIN_DP = 20
@@ -56,6 +61,10 @@ object OverlaySettingsRepository {
     private const val KEY_DISMISS_ACTION = "dismiss_action"
     private const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
     private const val KEY_DOUBLE_TAP_TO_CLOSE = "double_tap_to_close"
+    private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+    private const val KEY_UPDATE_CHANNEL = "update_channel"
+    private const val KEY_CUSTOM_UPDATE_MIRROR = "custom_update_mirror"
+    private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -92,7 +101,11 @@ object OverlaySettingsRepository {
                 notificationPermissionRequested = sp.getBoolean(KEY_NOTIFICATION_PERM_REQUESTED, false),
                 dismissAction = DismissAction.fromPrefValue(sp.getString(KEY_DISMISS_ACTION, null)),
                 hapticFeedbackEnabled = sp.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, false),
-                doubleTapToClose = sp.getBoolean(KEY_DOUBLE_TAP_TO_CLOSE, false)
+                doubleTapToClose = sp.getBoolean(KEY_DOUBLE_TAP_TO_CLOSE, false),
+                autoCheckUpdates = sp.getBoolean(KEY_AUTO_CHECK_UPDATES, true),
+                updateChannel = UpdateChannel.fromPrefValue(sp.getString(KEY_UPDATE_CHANNEL, null)),
+                customUpdateMirror = sp.getString(KEY_CUSTOM_UPDATE_MIRROR, "")?.trim().orEmpty(),
+                lastUpdateCheckMs = sp.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
             )
         }
     }
@@ -249,6 +262,43 @@ object OverlaySettingsRepository {
             if (current.doubleTapToClose == enabled) return
             _settings.value = current.copy(doubleTapToClose = enabled)
             prefs?.edit()?.putBoolean(KEY_DOUBLE_TAP_TO_CLOSE, enabled)?.apply()
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.autoCheckUpdates == enabled) return
+            _settings.value = current.copy(autoCheckUpdates = enabled)
+            prefs?.edit()?.putBoolean(KEY_AUTO_CHECK_UPDATES, enabled)?.apply()
+        }
+    }
+
+    fun setUpdateChannel(channel: UpdateChannel) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.updateChannel == channel) return
+            _settings.value = current.copy(updateChannel = channel)
+            prefs?.edit()?.putString(KEY_UPDATE_CHANNEL, channel.prefValue)?.apply()
+        }
+    }
+
+    fun setCustomUpdateMirror(mirror: String) {
+        val clean = mirror.trim()
+        synchronized(this) {
+            val current = _settings.value
+            if (current.customUpdateMirror == clean) return
+            _settings.value = current.copy(customUpdateMirror = clean)
+            prefs?.edit()?.putString(KEY_CUSTOM_UPDATE_MIRROR, clean)?.apply()
+        }
+    }
+
+    fun setLastUpdateCheckMs(timestampMs: Long) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.lastUpdateCheckMs == timestampMs) return
+            _settings.value = current.copy(lastUpdateCheckMs = timestampMs)
+            prefs?.edit()?.putLong(KEY_LAST_UPDATE_CHECK_MS, timestampMs)?.apply()
         }
     }
 }
