@@ -214,4 +214,36 @@ class FreeformTaskSelectorTest {
         assertEquals(71, dockedSelection.topFreeform?.taskId)
         assertEquals(0, dockedSelection.inScreenCount)
     }
+
+    @Test
+    fun handlesOpeningFreeformTransitionVisibility() {
+        val focusedOpening = RawTaskSnapshot(
+            taskId = 91,
+            packageName = "com.tencent.mobileqq",
+            windowingMode = FreeformTaskSelector.WINDOWING_MODE_FREEFORM,
+            displayId = 0,
+            visible = false,
+            visibleRequested = true,
+            focused = true,
+            bounds = PixelRect(101, 403, 1226, 2531),
+            zOrderIndex = 0,
+            screenWidth = 1440
+        )
+        val focusedOpeningSelection = FreeformTaskSelector.selectFreeforms(listOf(focusedOpening))
+        assertEquals(91, focusedOpeningSelection.topFreeform?.taskId)
+        assertEquals(1, focusedOpeningSelection.inScreenCount)
+        assertEquals(true, focusedOpeningSelection.hasOpeningFreeform)
+
+        val unfocusedOpening = focusedOpening.copy(focused = false)
+        val unfocusedOpeningSelection = FreeformTaskSelector.selectFreeforms(listOf(unfocusedOpening))
+        assertNull(unfocusedOpeningSelection.topFreeform)
+        assertEquals(0, unfocusedOpeningSelection.inScreenCount)
+        assertEquals(true, unfocusedOpeningSelection.hasOpeningFreeform)
+
+        val hiddenTask = focusedOpening.copy(visibleRequested = false, focused = true)
+        val hiddenSelection = FreeformTaskSelector.selectFreeforms(listOf(hiddenTask))
+        assertNull(hiddenSelection.topFreeform)
+        assertEquals(0, hiddenSelection.inScreenCount)
+        assertEquals(false, hiddenSelection.hasOpeningFreeform)
+    }
 }

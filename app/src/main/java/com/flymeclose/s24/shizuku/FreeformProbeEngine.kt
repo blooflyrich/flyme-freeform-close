@@ -25,6 +25,8 @@ class FreeformProbeEngine {
         } else {
             null
         }
+        val visibleRequestedField: Field? = findField(cls, "isVisibleRequested")
+            ?: findField(cls, "visibleRequested")
         val focusedField: Field? = findField(cls, "isFocused")
         val numActivitiesField: Field? = findField(cls, "numActivities")
         val childTaskIdsField: Field? = findField(cls, "childTaskIds")
@@ -36,6 +38,7 @@ class FreeformProbeEngine {
 
         private val displayIdIsPrimitiveInt = displayIdField?.type == Int::class.javaPrimitiveType
         private val visibleIsPrimitiveBool = visibleField?.type == Boolean::class.javaPrimitiveType
+        private val visibleRequestedIsPrimitiveBool = visibleRequestedField?.type == Boolean::class.javaPrimitiveType
         private val taskIdIsPrimitiveInt = taskIdField?.type == Int::class.javaPrimitiveType
         private val focusedIsPrimitiveBool = focusedField?.type == Boolean::class.javaPrimitiveType
         private val numActivitiesIsPrimitiveInt = numActivitiesField?.type == Int::class.javaPrimitiveType
@@ -51,6 +54,11 @@ class FreeformProbeEngine {
                 return if (visibleIsPrimitiveBool) f.getBoolean(item) else (f.get(item) as? Boolean) ?: false
             }
             return (isVisibleMethod?.invoke(item) as? Boolean) ?: false
+        }
+
+        fun readVisibleRequested(item: Any): Boolean {
+            val f = visibleRequestedField ?: return false
+            return if (visibleRequestedIsPrimitiveBool) f.getBoolean(item) else (f.get(item) as? Boolean) ?: false
         }
 
         fun readTaskId(item: Any): Int {
@@ -274,18 +282,30 @@ class FreeformProbeEngine {
             val fields = getTaskFieldCache(item.javaClass)
 
             if (fields.readDisplayId(item) != 0) continue
-            if (!fields.readVisible(item)) continue
+            val isVisible = fields.readVisible(item)
+            val isVisibleRequested = if (isVisible) true else fields.readVisibleRequested(item)
+            if (!isVisible && !isVisibleRequested) continue
 
             val config = fields.configurationField?.get(item) as? Configuration ?: continue
             val winCfg = windowConfigField?.get(config) ?: continue
             val windowingMode = (getWinModeMethod?.invoke(winCfg) as? Int) ?: 0
 
             if (windowingMode == FreeformTaskSelector.WINDOWING_MODE_FREEFORM) {
-                extractFreeformSnapshot(item, idx, fields, winCfg, windowingMode, log)?.let {
+                extractFreeformSnapshot(
+                    taskInfo = item,
+                    zIndex = idx,
+                    fields = fields,
+                    winCfg = winCfg,
+                    windowingMode = windowingMode,
+                    visible = isVisible,
+                    visibleRequested = isVisibleRequested,
+                    log = log
+                )?.let {
                     freeformSnapshots.add(it)
                 }
                 continue
             }
+            if (!isVisible) continue
 
             val bgActivity = (fields.topActivityField?.get(item) as? ComponentName)
                 ?: (fields.realActivityField?.get(item) as? ComponentName)
@@ -450,6 +470,8 @@ class FreeformProbeEngine {
         fields: TaskFieldCache,
         winCfg: Any,
         windowingMode: Int,
+        visible: Boolean,
+        visibleRequested: Boolean,
         log: (String) -> Unit
     ): RawTaskSnapshot? {
         return runCatching {
@@ -476,7 +498,8 @@ class FreeformProbeEngine {
                 activityName = activityName,
                 windowingMode = windowingMode,
                 displayId = 0,
-                visible = true,
+                visible = visible,
+                visibleRequested = visibleRequested,
                 focused = focused,
                 numActivities = numActivities,
                 bounds = configBoundsRect.toPixelRect(),
@@ -498,6 +521,7 @@ class FreeformProbeEngine {
             val visible = (fields.visibleField?.get(taskInfo) as? Boolean)
                 ?: (fields.isVisibleMethod?.invoke(taskInfo) as? Boolean)
                 ?: false
+            val visibleRequested = fields.readVisibleRequested(taskInfo)
             val focused = (fields.focusedField?.get(taskInfo) as? Boolean) ?: false
             val numActivities = (fields.numActivitiesField?.get(taskInfo) as? Int) ?: 0
             val childTaskIds = fields.childTaskIdsField?.get(taskInfo) as? IntArray ?: IntArray(0)
@@ -537,6 +561,7 @@ class FreeformProbeEngine {
                 windowingMode = windowingMode,
                 displayId = displayId,
                 visible = visible,
+                visibleRequested = visibleRequested,
                 focused = focused,
                 numActivities = numActivities,
                 bounds = configBoundsRect.toPixelRect(),
@@ -695,7 +720,7 @@ class FreeformProbeEngine {
                 if (snap.displayId != 0) externalDisplayTasks++
                 sb.appendLine(
                     "[$idx] taskId=${snap.taskId} mode=${snap.windowingMode} vis=${snap.visible} " +
-                        "focus=${snap.focused} disp=${snap.displayId} pkg=${snap.packageName} " +
+                        "visReq=${snap.visibleRequested} focus=${snap.focused} disp=${snap.displayId} pkg=${snap.packageName} " +
                         "bounds=[${snap.bounds.left},${snap.bounds.top},${snap.bounds.right},${snap.bounds.bottom}] " +
                         "rootBounds=[${snap.rootBounds.left},${snap.rootBounds.top},${snap.rootBounds.right},${snap.rootBounds.bottom}] " +
                         "children=${snap.childTaskIds.contentToString()}"

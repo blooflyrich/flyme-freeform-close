@@ -261,4 +261,119 @@ class FreeformPollingPolicyTest {
             )
         )
     }
+
+    @Test
+    fun defersOverlayRestrictionProbeOffMountCriticalPathAndRecoversSamePackageTransitions() {
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.DEFER_ASYNC,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = false,
+                wasEdgeDocked = false,
+                bgKeyChanged = true,
+                reason = "TaskStackListener(tx=12)",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 0L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.DEFER_ASYNC,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = true,
+                bgKeyChanged = false,
+                reason = "poll",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 0L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.DEFER_ASYNC,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "resume",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 0L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.DEFER_ASYNC,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = true,
+                reason = "poll",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 0L
+            )
+        )
+        // Same-package TaskStackListener events must schedule async recheck even inside 400ms
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.DEFER_ASYNC,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "TaskStackListener(tx=18)",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 50_000_000L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.PROBE_NOW,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "postMountOverlayCheck",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 220_000_000L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.PROBE_NOW,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "queryCurrentState",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 10_000_000L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.SKIP,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "poll",
+                currentlyRestricted = false,
+                elapsedSinceLastProbeNs = 2_000_000_000L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.SKIP,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "poll",
+                currentlyRestricted = true,
+                elapsedSinceLastProbeNs = 1_499_999_999L
+            )
+        )
+        assertEquals(
+            FreeformUserService.RestrictionProbeAction.PROBE_NOW,
+            FreeformUserService.resolveRestrictionProbeAction(
+                wasActive = true,
+                wasEdgeDocked = false,
+                bgKeyChanged = false,
+                reason = "poll",
+                currentlyRestricted = true,
+                elapsedSinceLastProbeNs = 1_500_000_000L
+            )
+        )
+    }
 }

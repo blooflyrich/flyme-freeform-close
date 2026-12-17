@@ -21,6 +21,7 @@ data class RawTaskSnapshot(
     val windowingMode: Int = 0,
     val displayId: Int = 0,
     val visible: Boolean = false,
+    val visibleRequested: Boolean = false,
     val focused: Boolean = false,
     val numActivities: Int = 0,
     val bounds: PixelRect = PixelRect(),
@@ -29,6 +30,9 @@ data class RawTaskSnapshot(
     val zOrderIndex: Int = Int.MAX_VALUE,
     val screenWidth: Int = 0
 ) {
+    val isEffectivelyVisible: Boolean
+        get() = visible || (visibleRequested && focused)
+
     val effectiveBounds: PixelRect
         get() = when {
             bounds.isValidPositive -> bounds
@@ -41,6 +45,7 @@ data class FreeformSelectionResult(
     val topFreeform: RawTaskSnapshot? = null,
     val visibleFreeforms: List<RawTaskSnapshot> = emptyList(),
     val inScreenFreeforms: List<RawTaskSnapshot> = emptyList(),
+    val hasOpeningFreeform: Boolean = false,
     val topBackgroundPackage: String = "",
     val visibleBackgroundPackages: List<String> = emptyList()
 ) {
@@ -55,7 +60,7 @@ object FreeformTaskSelector {
             .asSequence()
             .filter { it.windowingMode == WINDOWING_MODE_FREEFORM }
             .filter { it.displayId == 0 }
-            .filter { it.visible }
+            .filter { it.isEffectivelyVisible }
             .filter { it.taskId > 0 }
             .filter { it.effectiveBounds.isValidPositive }
             .filter { it.packageName.isNotBlank() || it.numActivities > 0 }
@@ -72,10 +77,20 @@ object FreeformTaskSelector {
         val inScreen = sorted.filter {
             !MaskGeometryCalculator.isEdgeDocked(it.effectiveBounds, it.screenWidth)
         }
+        val hasOpeningFreeform = candidates.any {
+            it.windowingMode == WINDOWING_MODE_FREEFORM &&
+                it.displayId == 0 &&
+                !it.visible &&
+                it.visibleRequested &&
+                it.taskId > 0 &&
+                it.effectiveBounds.isValidPositive &&
+                (it.packageName.isNotBlank() || it.numActivities > 0)
+        }
         return FreeformSelectionResult(
             topFreeform = sorted.firstOrNull(),
             visibleFreeforms = sorted,
-            inScreenFreeforms = inScreen
+            inScreenFreeforms = inScreen,
+            hasOpeningFreeform = hasOpeningFreeform
         )
     }
 
