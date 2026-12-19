@@ -121,4 +121,44 @@ class MaskTapGestureRecognizerTest {
         gate.reset()
         assertFalse(gate.onCleanTap(taskId = 12, x = 100f, y = 200f, nowMs = 4100L, requireDoubleTap = true))
     }
+
+    @Test
+    fun postDismissShieldTrackerDefersSameTaskAndNoFreeformUntilExpiryOrNewTask() {
+        val tracker = PostDismissShieldTracker(shieldDurationMs = 220L)
+        assertFalse(tracker.isShielding(nowMs = 1000L))
+        assertFalse(tracker.shouldDeferUpdate(infoHasFreeform = false, infoTaskId = -1, nowMs = 1000L))
+
+        tracker.arm(taskId = 55, nowMs = 1000L)
+        assertTrue(tracker.isShieldingTask(55))
+        assertFalse(tracker.isShieldingTask(66))
+        assertTrue(tracker.isShielding(nowMs = 1000L))
+        assertEquals(220L, tracker.remainingMs(nowMs = 1000L))
+        assertEquals(1L, tracker.remainingMs(nowMs = 1219L))
+
+        // While active, defer empty state and same-task updates
+        assertTrue(tracker.shouldDeferUpdate(infoHasFreeform = false, infoTaskId = -1, nowMs = 1100L))
+        assertTrue(tracker.shouldDeferUpdate(infoHasFreeform = true, infoTaskId = 55, nowMs = 1100L))
+        // Different active freeform task breaks through immediately
+        assertFalse(tracker.shouldDeferUpdate(infoHasFreeform = true, infoTaskId = 66, nowMs = 1100L))
+
+        // Targeted clear ignores unrelated taskId and clears matching taskId
+        tracker.clear(taskId = 66)
+        assertTrue(tracker.isShielding(nowMs = 1100L))
+        tracker.clear(taskId = 55)
+        assertFalse(tracker.isShielding(nowMs = 1100L))
+        assertFalse(tracker.isShieldingTask(55))
+
+        // Expiry auto-clears
+        tracker.arm(taskId = 77, nowMs = 2000L)
+        assertTrue(tracker.isShielding(nowMs = 2219L))
+        assertFalse(tracker.shouldDeferUpdate(infoHasFreeform = false, infoTaskId = -1, nowMs = 2220L))
+        assertEquals(0L, tracker.remainingMs(nowMs = 2220L))
+        assertFalse(tracker.isShieldingTask(77))
+
+        // Wildcard clear resets any armed shield
+        tracker.arm(taskId = 88, nowMs = 3000L)
+        assertTrue(tracker.isShielding(nowMs = 3050L))
+        tracker.clear()
+        assertFalse(tracker.isShielding(nowMs = 3050L))
+    }
 }

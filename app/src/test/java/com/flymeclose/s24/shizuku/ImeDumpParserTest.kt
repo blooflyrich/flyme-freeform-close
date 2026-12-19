@@ -201,4 +201,118 @@ class ImeDumpParserTest {
         assertEquals(2029, parsed.top)
         assertEquals(1091, parsed.height)
     }
+
+    @Test
+    fun parsesDecimalAndHexImeWindowVisIncludingWedgedState() {
+        assertTrue(
+            ImeDumpParser.parseInputMethodDump(
+                """
+                    mImeWindowVis=3
+                    mInputShown=false
+                """.trimIndent()
+            )
+        )
+        assertTrue(
+            ImeDumpParser.parseInputMethodDump(
+                """
+                    mImeWindowVis=0x3
+                    mInputShown=false
+                """.trimIndent()
+            )
+        )
+        assertFalse(
+            ImeDumpParser.parseInputMethodDump(
+                """
+                    mImeWindowVis=0
+                    mInputShown=false
+                """.trimIndent()
+            )
+        )
+        assertFalse(
+            ImeDumpParser.parseInputMethodDump(
+                """
+                    mImeWindowVis=1
+                    mInputShown=false
+                """.trimIndent()
+            )
+        )
+        assertTrue(
+            ImeDumpParser.parseInputMethodDump(
+                """
+                    mImeWindowVis=0
+                    mInputShown=true
+                """.trimIndent()
+            )
+        )
+    }
+
+    @Test
+    fun detectsZombieImeStateOnlyWhenImmShownAndDisplayImeHiddenUnrequested() {
+        assertFalse(
+            ImeProbe.isZombieImeState(
+                immReportsShown = false,
+                displayIme = ParsedDisplayImeState(
+                    hasImeSource = true,
+                    imeSourceVisible = false,
+                    imeRequestedVisible = false
+                )
+            )
+        )
+        assertFalse(
+            ImeProbe.isZombieImeState(
+                immReportsShown = true,
+                displayIme = null
+            )
+        )
+        assertFalse(
+            ImeProbe.isZombieImeState(
+                immReportsShown = true,
+                displayIme = ParsedDisplayImeState(
+                    hasImeSource = false,
+                    imeSourceVisible = false,
+                    imeRequestedVisible = false
+                )
+            )
+        )
+        assertFalse(
+            ImeProbe.isZombieImeState(
+                immReportsShown = true,
+                displayIme = ParsedDisplayImeState(
+                    hasImeSource = true,
+                    imeSourceVisible = true,
+                    imeRequestedVisible = false
+                )
+            )
+        )
+        assertFalse(
+            ImeProbe.isZombieImeState(
+                immReportsShown = true,
+                displayIme = ParsedDisplayImeState(
+                    hasImeSource = true,
+                    imeSourceVisible = false,
+                    imeRequestedVisible = true
+                )
+            )
+        )
+        assertTrue(
+            ImeProbe.isZombieImeState(
+                immReportsShown = true,
+                displayIme = ParsedDisplayImeState(
+                    hasImeSource = true,
+                    imeSourceVisible = false,
+                    imeRequestedVisible = false
+                )
+            )
+        )
+        assertTrue(
+            ImeProbe.isZombieImeState(
+                immReportsShown = true,
+                displayIme = ParsedDisplayImeState(
+                    hasImeSource = true,
+                    imeSourceVisible = false,
+                    imeRequestedVisible = null
+                )
+            )
+        )
+    }
 }

@@ -65,9 +65,12 @@ class MaskOverlayManager(
 
     private var activeTaskId: Int = -1
     private val cooldownTracker = CloseCooldownTracker(CLOSE_COOLDOWN_MS)
+    private val postDismissShield = PostDismissShieldTracker(POST_DISMISS_SHIELD_MS)
     private var lastPendingInfo: FreeformWindowInfo? = null
     private var lastPendingSettings: OverlaySettings? = null
+    private var lastPlanImeClipped: Boolean = false
     private var pendingCooldownRetry: Runnable? = null
+    private var pendingDismissShieldRelease: Runnable? = null
     private var cachedOverlayGranted: Boolean = Settings.canDrawOverlays(appContext)
     private var lastOverlayPermCheckMs: Long = SystemClock.uptimeMillis()
 
@@ -103,10 +106,12 @@ class MaskOverlayManager(
         if (Looper.myLooper() == Looper.getMainLooper()) {
             cancelCooldownRetry()
             cooldownTracker.clear(taskId)
+            cancelDismissShield(taskId)
         } else {
             mainHandler.post {
                 cancelCooldownRetry()
                 cooldownTracker.clear(taskId)
+                cancelDismissShield(taskId)
             }
         }
     }
@@ -114,6 +119,39 @@ class MaskOverlayManager(
     private fun cancelCooldownRetry() {
         pendingCooldownRetry?.let { mainHandler.removeCallbacks(it) }
         pendingCooldownRetry = null
+    }
+
+    private fun cancelDismissShield(taskId: Int = -1) {
+        if (taskId <= 0 || postDismissShield.isShieldingTask(taskId)) {
+            pendingDismissShieldRelease?.let { mainHandler.removeCallbacks(it) }
+            pendingDismissShieldRelease = null
+            postDismissShield.clear(taskId)
+        }
+    }
+
+    private fun armDismissShield(taskId: Int, nowMs: Long) {
+        cancelCooldownRetry()
+        cancelDismissShield()
+        lastPendingInfo = null
+        lastPendingSettings = null
+        doubleTapGate.reset()
+        activeTaskId = -1
+        postDismissShield.arm(taskId, nowMs)
+        _pauseReason.value = MaskPauseReason.NONE
+        _overlayStatus.value = appContext.getString(R.string.mask_status_dismissing)
+        val release = Runnable {
+            pendingDismissShieldRelease = null
+            postDismissShield.clear()
+            val latestInfo = lastPendingInfo
+            val latestSettings = lastPendingSettings
+            if (latestInfo != null && latestInfo.hasFreeform && latestSettings != null) {
+                updateOnMain(latestInfo, latestSettings)
+            } else {
+                hideAllInternal(appContext.getString(R.string.mask_status_no_freeform))
+            }
+        }
+        pendingDismissShieldRelease = release
+        mainHandler.postDelayed(release, POST_DISMISS_SHIELD_MS)
     }
 
     private fun hasOverlayPermission(nowMs: Long): Boolean {
@@ -127,7 +165,10 @@ class MaskOverlayManager(
         return cachedOverlayGranted
     }
 
-    private fun updateOnMain(info: FreeformWindowInfo, settings: OverlaySettings) {
+    private fun updateOnMain(
+        info: FreeformWindowInfo,
+        settings: OverlaySettings
+    ) {
         cancelCooldownRetry()
         doubleTapToClose = settings.doubleTapToClose
         hapticFeedbackEnabled = settings.hapticFeedbackEnabled
@@ -137,6 +178,17 @@ class MaskOverlayManager(
             hideAllInternal(appContext.getString(R.string.mask_status_no_overlay_perm))
             return
         }
+        if (postDismissShield.shouldDeferUpdate(info.hasFreeform, info.taskId, now)) {
+            if (info.hasFreeform && info.taskId > 0) {
+                lastPendingInfo = info
+                lastPendingSettings = settings
+            } else {
+                lastPendingInfo = null
+                lastPendingSettings = null
+            }
+            return
+        }
+        cancelDismissShield()
         if (!info.hasFreeform || info.taskId <= 0) {
             hideAllInternal(appContext.getString(R.string.mask_status_no_freeform))
             return
@@ -243,9 +295,18 @@ class MaskOverlayManager(
 
         activeTaskId = info.taskId
         val tintColor = if (settings.debugRedOverlay) DEBUG_RED_COLOR else Color.TRANSPARENT
-        if (!applyFourWindowSlots(plan, tintColor)) {
+        val keepWarmWhenEmpty = info.imeVisible
+        val prioritizeBottomFirst = lastPlanImeClipped && !plan.imeClipped
+        if (!applyFourWindowSlots(
+                plan = plan,
+                tintColor = tintColor,
+                keepWarmWhenEmpty = keepWarmWhenEmpty,
+                prioritizeBottomFirst = prioritizeBottomFirst
+            )
+        ) {
             return
         }
+        lastPlanImeClipped = plan.imeClipped
 
         val count = plan.activeCount
         if (info.overlayForceHidden) {
@@ -269,24 +330,50 @@ class MaskOverlayManager(
     // Use 4 separate non-overlapping perimeter windows instead of a fullscreen overlay with
     // TOUCHABLE_INSETS_REGION: Android 16 marks touches inside the cutout hole with
     // FLAG_WINDOW_IS_OBSCURED and drops low-alpha outside taps as untrusted.
-    private fun applyFourWindowSlots(plan: MaskLayoutPlan, tintColor: Int): Boolean {
-        val slots = arrayOf(
-            Slot.TOP to plan.top,
-            Slot.BOTTOM to plan.bottom,
-            Slot.LEFT to plan.left,
-            Slot.RIGHT to plan.right
-        )
+    private fun applyFourWindowSlots(
+        plan: MaskLayoutPlan,
+        tintColor: Int,
+        keepWarmWhenEmpty: Boolean,
+        prioritizeBottomFirst: Boolean
+    ): Boolean {
+        val slots = if (prioritizeBottomFirst) {
+            arrayOf(
+                Slot.BOTTOM to plan.bottom,
+                Slot.RIGHT to plan.right,
+                Slot.LEFT to plan.left,
+                Slot.TOP to plan.top
+            )
+        } else {
+            arrayOf(
+                Slot.TOP to plan.top,
+                Slot.BOTTOM to plan.bottom,
+                Slot.LEFT to plan.left,
+                Slot.RIGHT to plan.right
+            )
+        }
         for ((slot, rect) in slots) {
-            if (!applySlot(slot, rect, tintColor)) {
+            if (!applySlot(slot, rect, tintColor, keepWarmWhenEmpty)) {
                 return false
             }
         }
         return true
     }
 
-    private fun applySlot(slot: Slot, rect: PixelRect?, bgColor: Int): Boolean {
+    private fun applySlot(
+        slot: Slot,
+        rect: PixelRect?,
+        bgColor: Int,
+        keepWarmWhenEmpty: Boolean
+    ): Boolean {
         if (rect == null || !rect.isValidPositive) {
-            removeSlot(slot)
+            val existing = views[slot]
+            if (keepWarmWhenEmpty && existing != null) {
+                if (existing.visibility != View.GONE) {
+                    existing.visibility = View.GONE
+                }
+            } else {
+                removeSlot(slot)
+            }
             return true
         }
 
@@ -318,6 +405,9 @@ class MaskOverlayManager(
             if (lastBgColors[slot] != bgColor) {
                 applyMaskBackground(existingView, bgColor)
                 lastBgColors[slot] = bgColor
+            }
+            if (existingView.visibility != View.VISIBLE) {
+                existingView.visibility = View.VISIBLE
             }
             val changed =
                 existingParams.x != rect.left ||
@@ -360,10 +450,12 @@ class MaskOverlayManager(
         clearPendingCooldownState: Boolean = true
     ) {
         cancelCooldownRetry()
+        cancelDismissShield()
         if (clearPendingCooldownState) {
             lastPendingInfo = null
             lastPendingSettings = null
         }
+        lastPlanImeClipped = false
         doubleTapGate.reset()
         if (views.isEmpty() &&
             activeTaskId == -1 &&
@@ -444,6 +536,10 @@ class MaskOverlayManager(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(v: View, event: MotionEvent): Boolean {
+            if (postDismissShield.isShielding(SystemClock.uptimeMillis())) {
+                recognizer.onCancel()
+                return true
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     recognizer.onDown(event.rawX, event.rawY, SystemClock.uptimeMillis())
@@ -475,14 +571,15 @@ class MaskOverlayManager(
                             return true
                         }
                         cooldownTracker.markClosed(tap.taskId, nowMs)
-                        // Dispatch the dismiss Binder IPC before removing 4 mask views so system_server
-                        // starts tearing down/minimizing the task in parallel without waiting ~15-20ms.
+                        // Dispatch the dismiss Binder IPC immediately and keep masks briefly as a
+                        // silent touch shield so rapid follow-up taps during the OEM close animation
+                        // do not pass through to the newly focused underlying app.
                         onOutsideTapClose(tap.taskId)
                         performDismissHaptic(v)
                         ShizukuFreeformClient.appendClientLog(
                             "Mask($slotLabel) clean tap (${tap.elapsedMs}ms, d=${tap.distancePx}px) -> dismiss taskId=${tap.taskId}"
                         )
-                        hideAllInternal(appContext.getString(R.string.mask_status_dismissing))
+                        armDismissShield(tap.taskId, nowMs)
                     }
                     return true
                 }
@@ -514,6 +611,7 @@ class MaskOverlayManager(
         private const val DEBUG_RED_COLOR = 0x33FF0000
         private const val MAX_TAP_DURATION_MS = MaskTapGestureRecognizer.DEFAULT_MAX_TAP_DURATION_MS
         private const val CLOSE_COOLDOWN_MS = CloseCooldownTracker.DEFAULT_CLOSE_COOLDOWN_MS
+        private const val POST_DISMISS_SHIELD_MS = PostDismissShieldTracker.DEFAULT_POST_DISMISS_SHIELD_MS
         private const val COOLDOWN_RETRY_BUFFER_MS = 15L
         private const val OVERLAY_PERM_RECHECK_MS = 5000L
         private const val IME_SAFETY_BUFFER_DP = 10

@@ -31,6 +31,12 @@ class ImeProbe {
     private var visibleHeightMethod: Method? = null
     private var visibleHeightArgCount: Int = -1
     private var visibleHeightBlocked: Boolean = false
+    private var isInputMethodShownMethod: Method? = null
+    private var isInputMethodShownBlocked: Boolean = false
+    private var hideSoftInputFromServerForTestMethod: Method? = null
+    private var hideSoftInputFromServerForTestBlocked: Boolean = false
+    private var forceHideSoftInputMethod: Method? = null
+    private var forceHideSoftInputBlocked: Boolean = false
     private var initAttempted: Boolean = false
 
     private var lastImmHeight: Int = 0
@@ -74,7 +80,21 @@ class ImeProbe {
                         visibleHeightMethod = m0
                         visibleHeightArgCount = 0
                     }
-                    log("IME probe init: visibleHeightMethod=${visibleHeightMethod?.name}(args=$visibleHeightArgCount)")
+                    isInputMethodShownMethod = runCatching {
+                        proxyClass.getMethod("isInputMethodShown")
+                    }.getOrNull()
+                    hideSoftInputFromServerForTestMethod = runCatching {
+                        proxyClass.getMethod("hideSoftInputFromServerForTest")
+                    }.getOrNull()
+                    forceHideSoftInputMethod = runCatching {
+                        proxyClass.getMethod("forceHideSoftInput")
+                    }.getOrNull()
+                    log(
+                        "IME probe init: visibleHeightMethod=${visibleHeightMethod?.name}(args=$visibleHeightArgCount), " +
+                            "isInputMethodShown=${isInputMethodShownMethod != null}, " +
+                            "hideSoftInputFromServerForTest=${hideSoftInputFromServerForTestMethod != null}, " +
+                            "forceHideSoftInput=${forceHideSoftInputMethod != null}"
+                    )
                 }
             } else {
                 log("IME probe init: ServiceManager.getService(input_method) returned null")
@@ -383,6 +403,97 @@ class ImeProbe {
         }
     }
 
+    fun isServerImeReportedShown(
+        allowDumpFallback: Boolean,
+        log: (String) -> Unit
+    ): Boolean {
+        ensureInitialized(log)
+        val proxy = immProxy
+        val method = isInputMethodShownMethod
+        if (proxy != null && method != null && !isInputMethodShownBlocked) {
+            val result = runCatching { (method.invoke(proxy) as? Boolean) ?: false }
+            if (result.isSuccess) {
+                return result.getOrDefault(false)
+            }
+            val cause = result.exceptionOrNull()?.cause ?: result.exceptionOrNull()
+            isInputMethodShownBlocked = true
+            log("IMM.isInputMethodShown blocked, falling back to dump when allowed: ${cause?.javaClass?.simpleName}: ${cause?.message}")
+        }
+        if (!allowDumpFallback) {
+            return false
+        }
+        val imm = immBinder ?: return false
+        val immDump = dumpBinderFiltered(imm, emptyArray(), DumpFilterMode.INPUT_METHOD_LINES, log)
+            ?: return false
+        return ImeDumpParser.parseInputMethodDump(immDump)
+    }
+
+    /**
+     * Detects and clears a One UI / Android 16 post-dismiss zombie IME state where
+     * IMMS remains stuck at mInputShown=true / mImeWindowVis=3 even though WindowManager's
+     * IME InsetsSource is hidden and unrequested.
+     */
+    fun healZombieImeIfStuck(
+        allowImmDumpFallback: Boolean,
+        log: (String) -> Unit
+    ): Boolean {
+        if (!isServerImeReportedShown(allowImmDumpFallback, log)) {
+            return false
+        }
+        val displayIme = probeDisplayIme(log)
+        if (!isZombieImeState(immReportsShown = true, displayIme = displayIme)) {
+            return false
+        }
+        return forceHideWedgedIme(displayIme, log)
+    }
+
+    private fun forceHideWedgedIme(
+        displayIme: ParsedDisplayImeState?,
+        log: (String) -> Unit
+    ): Boolean {
+        val proxy = immProxy ?: return false
+        val primary = hideSoftInputFromServerForTestMethod
+        if (primary != null && !hideSoftInputFromServerForTestBlocked) {
+            val result = runCatching { primary.invoke(proxy) }
+            if (result.isSuccess) {
+                resetCache()
+                log(
+                    "Healed wedged zombie IME via hideSoftInputFromServerForTest " +
+                        "(displayVisible=${displayIme?.imeSourceVisible}, req=${displayIme?.imeRequestedVisible})"
+                )
+                return true
+            }
+            val cause = result.exceptionOrNull()?.cause ?: result.exceptionOrNull()
+            if (cause is SecurityException) {
+                hideSoftInputFromServerForTestBlocked = true
+            }
+            log("IMM.hideSoftInputFromServerForTest failed: ${cause?.javaClass?.simpleName}: ${cause?.message}")
+        }
+
+        val fallback = forceHideSoftInputMethod
+        if (fallback != null && !forceHideSoftInputBlocked) {
+            val result = runCatching { fallback.invoke(proxy) }
+            if (result.isSuccess) {
+                resetCache()
+                log("Healed wedged zombie IME via forceHideSoftInput fallback")
+                return true
+            }
+            val cause = result.exceptionOrNull()?.cause ?: result.exceptionOrNull()
+            if (cause is SecurityException) {
+                forceHideSoftInputBlocked = true
+            }
+            log("IMM.forceHideSoftInput fallback failed: ${cause?.javaClass?.simpleName}: ${cause?.message}")
+        }
+        return false
+    }
+
+    fun diagnosticsSummary(log: (String) -> Unit): String {
+        val immShown = isServerImeReportedShown(allowDumpFallback = false, log = log)
+        val hasImmShownApi = isInputMethodShownMethod != null && !isInputMethodShownBlocked
+        val hasServerHideApi = hideSoftInputFromServerForTestMethod != null && !hideSoftInputFromServerForTestBlocked
+        return "immShown=$immShown, hasImmShownApi=$hasImmShownApi, hasServerHideApi=$hasServerHideApi"
+    }
+
     fun resetCache() {
         lastImmHeight = 0
         cachedImmBounds.setEmpty()
@@ -398,6 +509,15 @@ class ImeProbe {
 
     companion object {
         internal const val BOUNDS_CACHE_TTL_MS = 1000L
+
+        internal fun isZombieImeState(
+            immReportsShown: Boolean,
+            displayIme: ParsedDisplayImeState?
+        ): Boolean {
+            if (!immReportsShown) return false
+            if (displayIme == null || !displayIme.hasImeSource) return false
+            return !displayIme.imeSourceVisible && displayIme.imeRequestedVisible != true
+        }
 
         internal fun isBoundsCacheValid(
             hasCachedBounds: Boolean,

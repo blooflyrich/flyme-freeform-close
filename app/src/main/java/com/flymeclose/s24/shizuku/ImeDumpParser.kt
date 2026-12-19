@@ -22,7 +22,7 @@ data class ParsedDisplayImeState(
 
 object ImeDumpParser {
     private val inputShownRegex = Regex("""\bmInputShown=(true|false)\b""")
-    private val imeVisRegex = Regex("""\bmImeWindowVis=0x([0-9a-fA-F]+)\b""")
+    private val imeVisRegex = Regex("""\bmImeWindowVis=(?:0x([0-9a-fA-F]+)|(\d+))\b""")
     private val windowHeaderRegex = Regex("""^\s*Window\s+#\d+\s+Window\{.*$""", RegexOption.MULTILINE)
     private val frameRectRegex = Regex(
         """(?:mFrame|frame|mShownFrame)=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]"""
@@ -148,17 +148,15 @@ object ImeDumpParser {
     }
 
     fun parseInputMethodDump(text: String): Boolean {
-        val shownMatch = inputShownRegex.find(text)
-        if (shownMatch != null) {
-            return shownMatch.groupValues[1] == "true"
-        }
-        val visMatch = imeVisRegex.find(text)
-        if (visMatch != null) {
-            val flags = visMatch.groupValues[1].toIntOrNull(16) ?: 0
+        val shown = inputShownRegex.find(text)?.groupValues?.get(1) == "true"
+        val visShown = imeVisRegex.find(text)?.let { match ->
+            val flags = match.groupValues[1].takeIf { it.isNotEmpty() }?.toIntOrNull(16)
+                ?: match.groupValues[2].toIntOrNull(10)
+                ?: 0
             // InputMethodService.IME_ACTIVE = 0x1, IME_VISIBLE = 0x2
-            return (flags and 0x2) != 0
-        }
-        return false
+            (flags and 0x2) != 0
+        } == true
+        return shown || visShown
     }
 
     fun parseWindowDumpForImeBounds(text: String): ParsedImeState {

@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（`v1.6.1` 已提交 `aad6a9b` 并发布 Tag `v1.6.1`，已推送至 GitHub）
-- **当前版本**：`v1.6.1`（`versionCode = 14`，`versionName = "1.6.1"`）
-- **更新时间**：`2026-12-17`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,696,065` 字节 / 约 `2.57 MB`，正式 Release 签名）
-- **验证状态**：15 个单测套件共 60 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；`apksigner` 验签通过（`CN=flyme-freeform-close`）；**S24 Ultra（`SM-S9280` / Android 16）已通过无线 ADB 卸载旧调试签名版并安装正式签名版 `v1.6.1 (versionCode=14)`，应用主界面成功拉起**。
+- **Git 分支与版本**：`main`（`v1.6.2` 已提交并打 Tag `v1.6.2`，同步推送至 GitHub 触发 Release）
+- **当前版本**：`v1.6.2`（`versionCode = 15`，`versionName = "1.6.2"`）
+- **更新时间**：`2026-12-19`
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,707,213` 字节 / 约 `2.58 MB`，正式 Release 签名）
+- **验证状态**：16 个单测套件共 66 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误（51 warnings）；`C:\Users\lanxi\.gradle` 不存在；**S24 Ultra（`SM-S9280` / Android 16）已覆盖升级至 `v1.6.2 (versionCode=15)`，单实例运行零崩溃；用户已实机确认“QQ 小窗输入【好的】→ 收起 CyIME → 立刻点击关闭无穿透、FV 悬浮球返回手势正常、三星侧边栏正常呼出”；已同步更新 `README.md` 引导与特性说明，正式提交并推送 Tag `v1.6.2`**。
 
 ---
 
@@ -26,10 +26,37 @@
 | `v1.5.2` | 已提交（Tag `v1.5.2`） | 消除开小窗挂载延迟（移除首次挂载前 `window windows` 同步阻塞、收紧 `ITaskStackListener` 闲置防抖至 `25ms`、识别开窗过渡态 `isVisibleRequested`）并补全受限窗口同包状态刷新与诊断日志。 |
 | `v1.6.0` | `3d9f911`（已提交，Tag `v1.6.0`） | 应用内检查更新、可选下载渠道（GitHub 直连 / 自定义 HTTPS 镜像 / 浏览器打开）、SHA-256 与包名校验以及 `FileProvider` 系统安装器自更新闭环。 |
 | `v1.6.1` | `aad6a9b`（已提交，Tag `v1.6.1`） | 小窗开窗/外点关闭延迟优化（快路径 IME 探测、先派发关闭再撤罩、禁用遮罩过渡动画、冷却期满自动补挂）、`README` Releases 传送门与功能演示 GIF、以及正式 Release 固定签名全面启用（本机 + GitHub Actions）。 |
+| `v1.6.2` | 已提交（Tag `v1.6.2`） | **输入法收起穿透根治、关闭动画连点护盾、关闭后僵尸 IME 自愈与孤儿探针清理**：回退 Android 16 悬浮窗误报 `false` 的 `WindowInsets.isVisible(ime())` 乐观恢复；改用三段式 IME 退避轮询（`75ms / 120ms / 220ms`，`IME_FULL_REFRESH_MODULO = 8`）+ 收起双阶段复检（`60ms`/`220ms`）；保留 `View.GONE` 热槽位与 `BOTTOM` 优先恢复；新增 `PostDismissShieldTracker`（`220ms`）吸收关闭动画期间补点穿透；新增关闭后僵尸 IME 检测与服务端直调收起自愈（修复 FV 悬浮球返回失效与三星侧边栏消失）；保留 `ProbeProcessGuard` 启动清理孤儿 `:freeform_probe` 与 0 回调 `15s` 自退守护；同步更新 `README.md` 引导；66 项单测与 Lint 全绿并经 S24U 实机验收。 |
 
 ---
 
-## 3. `v1.6.1` 已完成改动清单
+## 3. `v1.6.2` 已完成改动清单
+
+1. **回退 `WindowInsets.isVisible(ime())` 误判恢复，改用低开销三段式 IME 轮询（`IFreeformService.aidl`、`ShizukuFreeformClient.kt`、`FreeformGuardService.kt`、`MaskOverlayManager.kt`、`FreeformUserService.kt`）**：
+   - 实机 `logcat` 证实 Android 16 会剥离 `TYPE_APPLICATION_OVERLAY` 非焦点窗口的 `IME` 可见态，导致 `08:50:42.300` 打字期间 `insets.isVisible(ime())` 恒返回 `false` 而误弹 `BOTTOM`/`LEFT`/`RIGHT`；
+   - 移除 `ImeMaskRecoveryHelper.kt`、`ImeMaskRecoveryHelperTest.kt`、`notifyImeInsetsChanged` IPC 及 `OnApplyWindowInsetsListener`/`FlymeCloseImeObserver`；
+   - 将 IME 活跃期轮询调整为三段式退避：**`0..11.9s -> 75ms`**、**`12..29.9s -> 120ms`**、**`>=30s -> 220ms`**（消除 3–12s 短回复如输入“好的”的 `220ms` 盲区），并将 `IME_FULL_REFRESH_MODULO` 从 `5` 提至 `8` 以减少打字期间 `ATM.getTasks()` 调用；无小窗且 `ITaskStackListener` 已注册时仍保持 `0ms` 休眠；
+   - 键盘收起瞬间（`refreshImeOnlyLocked`）立即刷新状态，并执行 `60ms`（`postImeDismissSettleFast`）+ `220ms`（`postImeDismissBounds`）双阶段边界复检。
+2. **新增关闭动画连点护盾 `PostDismissShieldTracker`（`MaskTapGestureRecognizer.kt`、`MaskOverlayManager.kt`）**：
+   - 实机日志证实 `08:50:01.504 -> .604` 与 `08:50:47.351 -> .501` 均为第 1 下已命中遮罩触发 `removeTask`，但三星 One UI 关闭动画耗时约 `334ms`、底层微信 `+2ms` 即获焦，提前撤罩导致 `+100~151ms` 的补点穿入微信；
+   - 点击外部确认关闭后，不再立刻拆罩，而是保持遮罩静默吞掉连点 **`220ms`**（期间 `activeTaskId = -1`，不重复触发关闭/震动）；权限丢失、锁屏、旋转、断连、服务停止或出现新 `taskId` 小窗时立即解除，关闭失败 `clearCloseCooldown` 时同步解除。
+3. **热保留槽位与底部优先恢复（`MaskOverlayManager.kt`）**：
+   - 键盘激活期间临时空矩形槽位改用 `View.GONE`（销毁 Surface/热区但保留 WindowToken/InputChannel），避免反复 `removeViewImmediate` + `addView`；键盘收起恢复时按 **`BOTTOM → RIGHT → LEFT → TOP`** 顺序优先恢复下半区遮罩。
+4. **孤儿 `:freeform_probe` 进程根治（`ProbeProcessGuard.kt`、`FreeformUserService.kt`）**：
+   - `FreeformUserService` 启动时扫描 `/proc` 仅清理严格更早启动的同进程名孤儿兄弟进程（`ProbeProcessGuard`）；
+   - 为 `RemoteCallbackList` 补齐 `onCallbackDied` 与 `unregisterCallback` 0 回调 `15s` 自退看门狗，避免升级或异常断开后遗留多探针抢占系统锁。
+5. **单元测试与版本号升级（`MaskTapGestureRecognizerTest.kt`、`FreeformPollingPolicyTest.kt`、`ImeDumpParserTest.kt`、`ProbeProcessGuardTest.kt`、`app/build.gradle.kts`）**：
+   - 新增 `PostDismissShieldTracker`、`ImeProbe.isZombieImeState`、十进制/十六进制 `mImeWindowVis` 解析及 `shouldAllowZombieImeDumpFallback` 回归单测，总计 **16 个测试套件 66 项单元测试全绿**；保持 `versionCode = 15`、`versionName = "1.6.2"`。
+6. **关闭小窗后 FV 悬浮球返回失效与三星侧边栏消失统一根因定位与自愈（`ImeDumpParser.kt`、`ImeProbe.kt`、`FreeformUserService.kt`）**：
+   - 实机 `logcat`（`09:28:31.162–.496`）、`dumpsys input_method` 及 `/system/framework/services.jar` 反汇编证实两者为**同一根因**：小窗刚收起软键盘且隐藏动画仍在执行（`animatingTypes=8`）时调用 `removeTask`，`ImeInsetsSourceProvider.onInputTargetChanged` 将焦点切回底层微信并先派发 `hideSoftInput`（`.421`），随后迟到的 `onRequestShow(CONTROLS_CHANGED)`（`.422`）又对微信调用 `showSoftInput`，导致 CyIME 回报 `setImeWindowStatus(vis=3)` 并取消 `scheduleImeSurfaceRemoval`（`.496`），使 `InputMethodManagerService` 长期卡死在 `mInputShown=true / mImeWindowVis=3 / mImeShowing=true`（而 `InsetsSource(type=ime).visible=false`、`mImeHeight=0`）；
+   - **双重后果**：① FV 悬浮球发送 `SYSTEM_ACTION_BACK` 时，CyIME 仍保持 `mShowInputRequested=true` 并拦截 `KEYCODE_BACK`（微信 `InsetsController.hide(ime())` 在 `PHASE_CLIENT_ALREADY_HIDDEN` 取消，导致 `onKeyUp isCanceled=true`）；② 三星侧边栏 `CocktailBarService` 监听到 IME 显示态而缩至 `0x0`、`mViewVisibility=0x8`（隐藏），切到其他页面清除卡死态后立即恢复 `80x455`、`isVisible=true`；
+   - **零闲置开销自愈方案**：扩展 `ImeDumpParser.parseInputMethodDump` 兼容十进制与十六进制 `mImeWindowVis`；在 `ImeProbe` 中懒加载 `IInputMethodManager.isInputMethodShown()`（仅在关闭后核验时调用，**不放入热轮询**以免刷 `Slog`）、`hideSoftInputFromServerForTest()`（主路径，直调 `IInputMethod.hideSoftInput` 绕过微信 `InsetsController` 并清 `mVisibleBound`/`mInputShown`；`UID 2000` 持有 `TEST_INPUT_METHOD`）及 `forceHideSoftInput()`（兜底），并严格通过 `isZombieImeState()` 确认 `InsetsSource(type=ime)` 已隐藏且未请求显示时才触发；`FreeformUserService.dismissTask()` 成功后仅调度 `+180ms` 与 `+450ms` 两次一次性检查，并在 `dumpDiagnostics()` 输出 `IME-Health:` 诊断摘要；若无小窗期间仍偶发侧边栏边缘误触，再配合将「屏幕边缘避让」调至 `20–24dp`。
+7. **文档与使用引导更新（`README.md`、`PROGRESS.md`）**：
+   - 同步更新 `README.md` 顶部升级提示、核心特性（`220ms` 连点护盾、三段式 IME 轮询、僵尸 IME 自愈、`ProbeProcessGuard` 与 APK 体积 `2.58 MB`）及「快速使用」中的三星侧边栏 / 悬浮球避让建议与应用内更新引导。
+
+---
+
+### `v1.6.1` 已完成改动清单（归档）
 
 1. **小窗打开与外点关闭延迟优化（`MaskOverlayManager.kt`、`MaskTapGestureRecognizer.kt`、`FreeformUserService.kt`、`ImeProbe.kt`）**：
    - `ImeProbe` 新增 `<1ms` 的 `probeImeFastPathOnly()`，`FreeformUserService` 首次挂载优先走轻量快路径，将较重的 IME dump 延迟到 `POST_MOUNT_IME_CHECK_DELAY_MS = 65L` 异步补查，同时收紧 `TASK_STACK_DEBOUNCE_IDLE_MS` 至 `12ms`、`OPENING_TRANSITION_RECHECK_MS` 至 `35ms`（`MAX_OPENING_RECHECK_ATTEMPTS = 12` 且仅对 `"openingTransitionWatch"` 计数），并将 `POST_MOUNT_OVERLAY_CHECK_DELAY_MS` 延后至 `480ms`；

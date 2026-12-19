@@ -175,28 +175,31 @@ class FreeformGuardService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        maskOverlayManager = MaskOverlayManager(this) { taskId ->
-            serviceScope.launch(Dispatchers.IO) {
-                val action = OverlaySettingsRepository.settings.value.dismissAction
-                val (ok, _) = ShizukuFreeformClient.dismissTaskById(taskId, action)
-                if (!ok) {
-                    val latest = ShizukuFreeformClient.refreshNow()
-                    withContext(Dispatchers.Main) {
-                        maskOverlayManager.clearCloseCooldown(taskId)
-                        if (!screenPaused &&
-                            _isRunning.value &&
-                            ShizukuFreeformClient.connectionState.value == ServiceConnectionState.CONNECTED
-                        ) {
-                            applyCurrentStateToOverlayAndNotification(
-                                info = latest ?: ShizukuFreeformClient.windowInfo.value,
-                                settings = OverlaySettingsRepository.settings.value,
-                                connState = ServiceConnectionState.CONNECTED
-                            )
+        maskOverlayManager = MaskOverlayManager(
+            context = this,
+            onOutsideTapClose = { taskId ->
+                serviceScope.launch(Dispatchers.IO) {
+                    val action = OverlaySettingsRepository.settings.value.dismissAction
+                    val (ok, _) = ShizukuFreeformClient.dismissTaskById(taskId, action)
+                    if (!ok) {
+                        val latest = ShizukuFreeformClient.refreshNow()
+                        withContext(Dispatchers.Main) {
+                            maskOverlayManager.clearCloseCooldown(taskId)
+                            if (!screenPaused &&
+                                _isRunning.value &&
+                                ShizukuFreeformClient.connectionState.value == ServiceConnectionState.CONNECTED
+                            ) {
+                                applyCurrentStateToOverlayAndNotification(
+                                    info = latest ?: ShizukuFreeformClient.windowInfo.value,
+                                    settings = OverlaySettingsRepository.settings.value,
+                                    connState = ServiceConnectionState.CONNECTED
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
+        )
         activeInstance = this
         registerComponentCallbacks(configCallbacks)
         val filter = IntentFilter().apply {

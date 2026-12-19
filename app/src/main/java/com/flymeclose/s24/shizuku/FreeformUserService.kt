@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.os.Process
 import android.os.RemoteCallbackList
 import androidx.annotation.Keep
+import com.flymeclose.s24.BuildConfig
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.aidl.IFreeformCallback
 import com.flymeclose.s24.aidl.IFreeformService
@@ -22,7 +23,12 @@ class FreeformUserService : IFreeformService.Stub() {
     private val probeEngine = FreeformProbeEngine()
     private val imeProbe = ImeProbe()
     private val overlayRestrictionProbe = OverlayRestrictionProbe()
-    private val callbacks = RemoteCallbackList<IFreeformCallback>()
+    private val callbacks = object : RemoteCallbackList<IFreeformCallback>() {
+        override fun onCallbackDied(callback: IFreeformCallback?) {
+            super.onCallbackDied(callback)
+            onCallbackClientCountChanged("callback_died")
+        }
+    }
     private val executor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "FreeformProbeLoop").apply { isDaemon = true }
     }
@@ -65,7 +71,15 @@ class FreeformUserService : IFreeformService.Stub() {
     private var delayedRefreshFuture: ScheduledFuture<*>? = null
     private var postMountOverlayFuture: ScheduledFuture<*>? = null
     private var postMountImeFuture: ScheduledFuture<*>? = null
+    private var imeSettleFastFuture: ScheduledFuture<*>? = null
+    private var zombieImeCheck1Future: ScheduledFuture<*>? = null
+    private var zombieImeCheck2Future: ScheduledFuture<*>? = null
+    private var orphanWatchdogFuture: ScheduledFuture<*>? = null
     private var pollFuture: ScheduledFuture<*>? = null
+    @Volatile
+    private var lastImeSeenVisibleNs: Long = 0L
+    @Volatile
+    private var lastImeSeenTaskId: Int = -1
     private var imeFastTickCount: Int = 0
     private var openingRecheckAttempts: Int = 0
     private var lastRestrictionState: OverlayRestrictionState = OverlayRestrictionState()
@@ -88,6 +102,11 @@ class FreeformUserService : IFreeformService.Stub() {
         }
 
         executor.execute {
+            ProbeProcessGuard.terminateStaleSiblings(
+                myPid = Process.myPid(),
+                expectedProcessName = "${BuildConfig.APPLICATION_ID}:freeform_probe",
+                log = ::log
+            )
             val atm = probeEngine.ensureInitialized(::log)
             cachedAtm = atm
             if (atm != null) {
@@ -96,6 +115,9 @@ class FreeformUserService : IFreeformService.Stub() {
             lastActivityTimeNs = System.nanoTime()
             refreshStateInternal(forceBroadcast = true, reason = "init", rescheduleIfNeeded = false)
             scheduleNextPollLocked()
+            if (callbacks.registeredCallbackCount == 0) {
+                scheduleOrphanWatchdogLocked("init_no_callback")
+            }
         }
     }
 
@@ -111,6 +133,10 @@ class FreeformUserService : IFreeformService.Stub() {
         runCatching { delayedRefreshFuture?.cancel(false) }
         runCatching { postMountOverlayFuture?.cancel(false) }
         runCatching { postMountImeFuture?.cancel(false) }
+        runCatching { imeSettleFastFuture?.cancel(false) }
+        runCatching { zombieImeCheck1Future?.cancel(false) }
+        runCatching { zombieImeCheck2Future?.cancel(false) }
+        runCatching { orphanWatchdogFuture?.cancel(false) }
         taskStackBridge.unregister(::log)
         imeProbe.shutdown()
         overlayRestrictionProbe.shutdown()
@@ -122,6 +148,10 @@ class FreeformUserService : IFreeformService.Stub() {
     override fun registerCallback(callback: IFreeformCallback?) {
         if (callback == null || destroyed) return
         callbacks.register(callback)
+        executor.execute {
+            orphanWatchdogFuture?.cancel(false)
+            orphanWatchdogFuture = null
+        }
         runCatching {
             callback.onStateChanged(lastSnapshot)
         }
@@ -130,6 +160,7 @@ class FreeformUserService : IFreeformService.Stub() {
     override fun unregisterCallback(callback: IFreeformCallback?) {
         if (callback == null) return
         callbacks.unregister(callback)
+        onCallbackClientCountChanged("unregistered")
     }
 
     override fun queryCurrentState(): FreeformWindowInfo {
@@ -147,11 +178,26 @@ class FreeformUserService : IFreeformService.Stub() {
 
     override fun dismissTask(taskId: Int, actionMode: Int): Boolean {
         if (destroyed) return false
+        val snapBeforeDismiss = lastSnapshot
+        val nowNs = System.nanoTime()
+        val allowDumpFallback = shouldAllowZombieImeDumpFallback(
+            dismissedTaskId = taskId,
+            wasImeVisible = snapBeforeDismiss.imeVisible,
+            lastImeSeenTaskId = lastImeSeenTaskId,
+            elapsedSinceLastImeVisibleNs = if (lastImeSeenVisibleNs > 0L) {
+                nowNs - lastImeSeenVisibleNs
+            } else {
+                Long.MAX_VALUE
+            }
+        )
         val startNs = System.nanoTime()
         val ok = probeEngine.dismissTask(taskId, actionMode, ::log)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         log("dismissTask($taskId, mode=$actionMode) result=$ok in ${"%.1f".format(elapsedMs)}ms")
         scheduleDelayedRefresh("postDismissTask", delayMs = 60L)
+        if (ok) {
+            schedulePostDismissZombieImeRecovery(taskId, allowDumpFallback)
+        }
         return ok
     }
 
@@ -179,6 +225,12 @@ class FreeformUserService : IFreeformService.Stub() {
                 postMountOverlayFuture = null
                 postMountImeFuture?.cancel(false)
                 postMountImeFuture = null
+                imeSettleFastFuture?.cancel(false)
+                imeSettleFastFuture = null
+                zombieImeCheck1Future?.cancel(false)
+                zombieImeCheck1Future = null
+                zombieImeCheck2Future?.cancel(false)
+                zombieImeCheck2Future = null
                 taskStackRefreshPending.set(false)
                 scheduledPollIntervalMs = -1L
                 edgeDockWakeUntilNs = 0L
@@ -214,6 +266,27 @@ class FreeformUserService : IFreeformService.Stub() {
         }
     }
 
+    private fun onCallbackClientCountChanged(reason: String) {
+        if (destroyed) return
+        runCatching {
+            executor.execute {
+                if (!destroyed && callbacks.registeredCallbackCount == 0) {
+                    scheduleOrphanWatchdogLocked(reason)
+                }
+            }
+        }
+    }
+
+    private fun scheduleOrphanWatchdogLocked(reason: String) {
+        orphanWatchdogFuture?.cancel(false)
+        orphanWatchdogFuture = executor.schedule({
+            if (!destroyed && callbacks.registeredCallbackCount == 0) {
+                log("No registered callbacks after ${ORPHAN_IDLE_EXIT_MS}ms ($reason), exiting orphan UserService")
+                destroy()
+            }
+        }, ORPHAN_IDLE_EXIT_MS, TimeUnit.MILLISECONDS)
+    }
+
     override fun getRecentLogs(): List<String> {
         return logBuffer.snapshot()
     }
@@ -228,6 +301,7 @@ class FreeformUserService : IFreeformService.Stub() {
                     appendLine("=== FreeformUserService Diagnostics (uid=${Process.myUid()}, pid=${Process.myPid()}) ===")
                     appendLine(tasksSummary)
                     appendLine("IME: visible=${ime.visible}, height=${ime.height}, bounds=${ime.bounds}, source=${ime.source}")
+                    appendLine("IME-Health: ${imeProbe.diagnosticsSummary(::log)}")
                 }.trimEnd()
             }.get(2000L, TimeUnit.MILLISECONDS)
         }.getOrElse { "dumpDiagnostics timeout/error: ${it.message}" }
@@ -296,6 +370,54 @@ class FreeformUserService : IFreeformService.Stub() {
                 refreshStateInternal(forceBroadcast = false, reason = "postMountImeCheck")
             }
         }, POST_MOUNT_IME_CHECK_DELAY_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun schedulePostDismissZombieImeRecovery(
+        dismissedTaskId: Int,
+        allowDumpFallback: Boolean
+    ) {
+        if (destroyed || pollingPaused) return
+        executor.execute {
+            if (destroyed || pollingPaused) return@execute
+            zombieImeCheck1Future?.cancel(false)
+            zombieImeCheck2Future?.cancel(false)
+            zombieImeCheck1Future = executor.schedule({
+                if (!destroyed && !pollingPaused) {
+                    runPostDismissZombieImeCheckLocked(
+                        dismissedTaskId = dismissedTaskId,
+                        allowDumpFallback = allowDumpFallback,
+                        attempt = 1
+                    )
+                }
+            }, ZOMBIE_IME_CHECK_FIRST_DELAY_MS, TimeUnit.MILLISECONDS)
+            zombieImeCheck2Future = executor.schedule({
+                if (!destroyed && !pollingPaused) {
+                    runPostDismissZombieImeCheckLocked(
+                        dismissedTaskId = dismissedTaskId,
+                        allowDumpFallback = allowDumpFallback,
+                        attempt = 2
+                    )
+                }
+            }, ZOMBIE_IME_CHECK_SECOND_DELAY_MS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun runPostDismissZombieImeCheckLocked(
+        dismissedTaskId: Int,
+        allowDumpFallback: Boolean,
+        attempt: Int
+    ) {
+        val current = lastSnapshot
+        if (current.hasFreeform && current.taskId != dismissedTaskId) {
+            return
+        }
+        val healed = imeProbe.healZombieImeIfStuck(
+            allowImmDumpFallback = allowDumpFallback,
+            log = ::log
+        )
+        if (healed) {
+            log("Post-dismiss zombie IME recovery healed attempt #$attempt (dismissedTaskId=$dismissedTaskId)")
+        }
     }
 
     private fun scheduleNextPoll() {
@@ -368,6 +490,10 @@ class FreeformUserService : IFreeformService.Stub() {
         val current = lastSnapshot
         if (!current.hasFreeform) return
         val ime = imeProbe.probeIme(::log)
+        if (ime.visible) {
+            lastImeSeenVisibleNs = System.nanoTime()
+            lastImeSeenTaskId = current.taskId
+        }
         if (current.imeVisible && !ime.visible) {
             refreshStateInternal(
                 forceBroadcast = false,
@@ -375,7 +501,13 @@ class FreeformUserService : IFreeformService.Stub() {
                 preProbedIme = ime,
                 rescheduleIfNeeded = false
             )
-            scheduleDelayedRefresh("postImeDismissBounds", delayMs = 220L)
+            imeSettleFastFuture?.cancel(false)
+            imeSettleFastFuture = executor.schedule({
+                if (!destroyed && !pollingPaused) {
+                    refreshStateInternal(forceBroadcast = false, reason = "postImeDismissSettleFast")
+                }
+            }, IME_DISMISS_FAST_SETTLE_DELAY_MS, TimeUnit.MILLISECONDS)
+            scheduleDelayedRefreshLocked("postImeDismissBounds", delayMs = IME_DISMISS_SETTLE_DELAY_MS)
             return
         }
         val updated = current.copy(
@@ -437,6 +569,10 @@ class FreeformUserService : IFreeformService.Stub() {
             ImeProbeResult()
         }
         val nowNs = System.nanoTime()
+        if (snap != null && ime.visible) {
+            lastImeSeenVisibleNs = nowNs
+            lastImeSeenTaskId = snap.taskId
+        }
         val restriction = if (snap != null && !isEdgeDocked) {
             val bgKey = "${snap.taskId}|${selection.topBackgroundPackage}|${selection.visibleBackgroundPackages.joinToString(",")}"
             val prevKey = lastRestrictionProbeKey
@@ -654,9 +790,12 @@ class FreeformUserService : IFreeformService.Stub() {
         internal const val EDGE_DOCK_WAKE_WINDOW_MS = 1200L
         internal const val STABLE_BACKOFF_AFTER_MS = 3000L
         internal const val DEFAULT_IDLE_POLL_MS = 1500L
-        internal const val IME_ACTIVE_POLL_MS = 85L
+        internal const val IME_ACTIVE_POLL_MS = 75L
+        internal const val IME_MEDIUM_POLL_MS = 120L
         internal const val IME_STABLE_POLL_MS = 220L
-        private const val IME_FULL_REFRESH_MODULO = 5
+        internal const val IME_FAST_BACKOFF_AFTER_MS = 12_000L
+        internal const val IME_STABLE_BACKOFF_AFTER_MS = 30_000L
+        private const val IME_FULL_REFRESH_MODULO = 8
         private const val TASK_STACK_DEBOUNCE_ACTIVE_MS = 35L
         private const val TASK_STACK_DEBOUNCE_IDLE_MS = 12L
         private const val OPENING_TRANSITION_RECHECK_MS = 35L
@@ -664,7 +803,25 @@ class FreeformUserService : IFreeformService.Stub() {
         private const val MAX_OPENING_RECHECK_ATTEMPTS = 12
         private const val POST_MOUNT_IME_CHECK_DELAY_MS = 65L
         private const val POST_MOUNT_OVERLAY_CHECK_DELAY_MS = 480L
+        private const val IME_DISMISS_FAST_SETTLE_DELAY_MS = 60L
+        private const val IME_DISMISS_SETTLE_DELAY_MS = 220L
+        private const val ZOMBIE_IME_CHECK_FIRST_DELAY_MS = 180L
+        private const val ZOMBIE_IME_CHECK_SECOND_DELAY_MS = 450L
+        internal const val RECENT_IME_DISMISS_WINDOW_NS = 5_000_000_000L
+        private const val ORPHAN_IDLE_EXIT_MS = 15_000L
         internal const val RESTRICTED_RECHECK_INTERVAL_NS = 1_500_000_000L
+
+        internal fun shouldAllowZombieImeDumpFallback(
+            dismissedTaskId: Int,
+            wasImeVisible: Boolean,
+            lastImeSeenTaskId: Int,
+            elapsedSinceLastImeVisibleNs: Long,
+            recentWindowNs: Long = RECENT_IME_DISMISS_WINDOW_NS
+        ): Boolean {
+            if (wasImeVisible) return true
+            if (dismissedTaskId > 0 && dismissedTaskId == lastImeSeenTaskId) return true
+            return elapsedSinceLastImeVisibleNs in 0L..recentWindowNs
+        }
 
         internal fun shouldUseFastImeProbeOnMount(
             wasActive: Boolean,
@@ -717,14 +874,21 @@ class FreeformUserService : IFreeformService.Stub() {
             edgeDockWakeMs: Long = EDGE_DOCK_WAKE_POLL_MS,
             idleMs: Long = DEFAULT_IDLE_POLL_MS,
             imeActiveMs: Long = IME_ACTIVE_POLL_MS,
+            imeMediumMs: Long = IME_MEDIUM_POLL_MS,
             imeStableMs: Long = IME_STABLE_POLL_MS,
+            imeFastThresholdMs: Long = IME_FAST_BACKOFF_AFTER_MS,
+            imeStableThresholdMs: Long = IME_STABLE_BACKOFF_AFTER_MS,
             stableThresholdMs: Long = STABLE_BACKOFF_AFTER_MS
         ): Long {
             if (!hasFreeform) {
                 return if (listenerRegistered) 0L else idleMs
             }
             if (imeVisible) {
-                return if (unchangedDurationMs >= stableThresholdMs) imeStableMs else imeActiveMs
+                return when {
+                    unchangedDurationMs >= imeStableThresholdMs -> imeStableMs
+                    unchangedDurationMs >= imeFastThresholdMs -> imeMediumMs
+                    else -> imeActiveMs
+                }
             }
             if (isEdgeDocked) {
                 return if (edgeDockWakeActive) edgeDockWakeMs else edgeDockedMs

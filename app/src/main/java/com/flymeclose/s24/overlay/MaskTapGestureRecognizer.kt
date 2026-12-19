@@ -118,6 +118,61 @@ class CloseCooldownTracker(
 }
 
 /**
+ * Keeps overlay masks mounted briefly after a clean outside-tap dismiss so stray rapid
+ * follow-up taps during the OEM close animation are absorbed instead of passing through
+ * to the newly focused underlying app.
+ */
+class PostDismissShieldTracker(
+    private val shieldDurationMs: Long = DEFAULT_POST_DISMISS_SHIELD_MS
+) {
+    private var shieldedTaskId: Int = -1
+    private var shieldUntilMs: Long = 0L
+
+    fun arm(taskId: Int, nowMs: Long) {
+        if (taskId <= 0 || shieldDurationMs <= 0L) {
+            clear()
+            return
+        }
+        shieldedTaskId = taskId
+        shieldUntilMs = nowMs + shieldDurationMs
+    }
+
+    fun isShieldingTask(taskId: Int): Boolean {
+        return taskId > 0 && taskId == shieldedTaskId
+    }
+
+    fun remainingMs(nowMs: Long): Long {
+        if (shieldedTaskId <= 0) return 0L
+        val remaining = shieldUntilMs - nowMs
+        if (remaining <= 0L) {
+            clear()
+            return 0L
+        }
+        return remaining
+    }
+
+    fun isShielding(nowMs: Long): Boolean {
+        return remainingMs(nowMs) > 0L
+    }
+
+    fun shouldDeferUpdate(infoHasFreeform: Boolean, infoTaskId: Int, nowMs: Long): Boolean {
+        if (!isShielding(nowMs)) return false
+        return !infoHasFreeform || infoTaskId == shieldedTaskId
+    }
+
+    fun clear(taskId: Int = -1) {
+        if (taskId <= 0 || taskId == shieldedTaskId) {
+            shieldedTaskId = -1
+            shieldUntilMs = 0L
+        }
+    }
+
+    companion object {
+        const val DEFAULT_POST_DISMISS_SHIELD_MS = 220L
+    }
+}
+
+/**
  * Optional anti-misclick gate: when [requireDoubleTap] is true, the first clean tap arms
  * a pending tap and only a second clean tap on the same task within [doubleTapTimeoutMs]
  * and [doubleTapSlopPx] confirms dismissal.

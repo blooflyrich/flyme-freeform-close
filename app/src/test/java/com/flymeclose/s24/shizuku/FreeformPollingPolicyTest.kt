@@ -96,9 +96,9 @@ class FreeformPollingPolicyTest {
             )
         )
 
-        // IME visible initial active period -> 85ms
+        // IME visible 3-tier backoff: 0..11_999ms -> 75ms, 12_000..29_999ms -> 120ms, >=30_000ms -> 220ms
         assertEquals(
-            85L,
+            75L,
             FreeformUserService.computeNextPollIntervalMs(
                 hasFreeform = true,
                 listenerRegistered = true,
@@ -107,8 +107,36 @@ class FreeformPollingPolicyTest {
                 unchangedDurationMs = 500L
             )
         )
-
-        // IME visible stationary typing >= 3000ms -> 220ms backoff
+        assertEquals(
+            75L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = true,
+                isEdgeDocked = false,
+                unchangedDurationMs = 11_999L
+            )
+        )
+        assertEquals(
+            120L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = true,
+                isEdgeDocked = false,
+                unchangedDurationMs = 12_000L
+            )
+        )
+        assertEquals(
+            120L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = true,
+                isEdgeDocked = false,
+                unchangedDurationMs = 29_999L
+            )
+        )
         assertEquals(
             220L,
             FreeformUserService.computeNextPollIntervalMs(
@@ -116,7 +144,7 @@ class FreeformPollingPolicyTest {
                 listenerRegistered = true,
                 imeVisible = true,
                 isEdgeDocked = false,
-                unchangedDurationMs = 10000L
+                unchangedDurationMs = 30_000L
             )
         )
     }
@@ -386,6 +414,24 @@ class FreeformPollingPolicyTest {
                 elapsedSinceLastProbeNs = 65_000_000L
             )
         )
+        listOf(
+            "ime_dismissed",
+            "postImeDismissSettleFast",
+            "postImeDismissBounds"
+        ).forEach { imeReason ->
+            assertEquals(
+                "IME transition reason $imeReason should skip heavy overlay restriction dump",
+                FreeformUserService.RestrictionProbeAction.SKIP,
+                FreeformUserService.resolveRestrictionProbeAction(
+                    wasActive = true,
+                    wasEdgeDocked = false,
+                    bgKeyChanged = false,
+                    reason = imeReason,
+                    currentlyRestricted = false,
+                    elapsedSinceLastProbeNs = 2_000_000_000L
+                )
+            )
+        }
     }
 
     @Test
@@ -430,6 +476,58 @@ class FreeformPollingPolicyTest {
                 wasActive = false,
                 wasEdgeDocked = false,
                 reason = "queryCurrentState"
+            )
+        )
+    }
+
+    @Test
+    fun allowsZombieImeDumpFallbackOnlyWhenImeActiveSameTaskOrRecent() {
+        assertTrue(
+            FreeformUserService.shouldAllowZombieImeDumpFallback(
+                dismissedTaskId = 100,
+                wasImeVisible = true,
+                lastImeSeenTaskId = -1,
+                elapsedSinceLastImeVisibleNs = Long.MAX_VALUE
+            )
+        )
+        assertTrue(
+            FreeformUserService.shouldAllowZombieImeDumpFallback(
+                dismissedTaskId = 100,
+                wasImeVisible = false,
+                lastImeSeenTaskId = 100,
+                elapsedSinceLastImeVisibleNs = 30_000_000_000L
+            )
+        )
+        assertTrue(
+            FreeformUserService.shouldAllowZombieImeDumpFallback(
+                dismissedTaskId = 200,
+                wasImeVisible = false,
+                lastImeSeenTaskId = 100,
+                elapsedSinceLastImeVisibleNs = FreeformUserService.RECENT_IME_DISMISS_WINDOW_NS
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldAllowZombieImeDumpFallback(
+                dismissedTaskId = 200,
+                wasImeVisible = false,
+                lastImeSeenTaskId = 100,
+                elapsedSinceLastImeVisibleNs = FreeformUserService.RECENT_IME_DISMISS_WINDOW_NS + 1L
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldAllowZombieImeDumpFallback(
+                dismissedTaskId = 200,
+                wasImeVisible = false,
+                lastImeSeenTaskId = 100,
+                elapsedSinceLastImeVisibleNs = -1L
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldAllowZombieImeDumpFallback(
+                dismissedTaskId = -1,
+                wasImeVisible = false,
+                lastImeSeenTaskId = -1,
+                elapsedSinceLastImeVisibleNs = Long.MAX_VALUE
             )
         )
     }
