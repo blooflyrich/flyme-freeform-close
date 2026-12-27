@@ -67,6 +67,22 @@
     <string name="setting_double_tap_desc">Require two quick taps outside the popup to prevent accidental dismissal.</string>
     <string name="setting_haptic_title">Haptic Feedback on Outside Tap</string>
     <string name="setting_haptic_desc">Play a subtle vibration tick when an outside tap triggers dismissal.</string>
+    <string name="setting_bottom_handle_title">Bottom Handle Bar (Flyme Gestures)</string>
+    <string name="setting_bottom_handle_desc">Show a slim pill below popups for one-handed swipe-down fullscreen and swipe-up minimize/close. Auto-hides near screen bottom, off-screen, or when the keyboard opens.</string>
+    <string name="setting_handle_swipe_down_title">Swipe Down Action</string>
+    <string name="setting_handle_swipe_up_title">Swipe Up Action</string>
+    <string name="handle_action_dialog_down_title">Handle Bar Swipe-Down Action</string>
+    <string name="handle_action_dialog_up_title">Handle Bar Swipe-Up Action</string>
+    <string name="handle_action_expand_title">Expand to Fullscreen</string>
+    <string name="handle_action_expand_desc">Switch the popup into fullscreen using Samsung\'s native transition animation.</string>
+    <string name="handle_action_minimize_title">Minimize to Floating Icon</string>
+    <string name="handle_action_minimize_desc">Collapse the popup into Samsung\'s native floating bubble icon.</string>
+    <string name="handle_action_remove_title">Close Popup</string>
+    <string name="handle_action_remove_desc">Immediately close and remove the popup task.</string>
+    <string name="handle_action_back_title">Move to Background</string>
+    <string name="handle_action_back_desc">Send the popup behind the current screen while keeping its state.</string>
+    <string name="handle_action_none_title">No Action</string>
+    <string name="handle_action_none_desc">Disable this swipe direction.</string>
     <string name="setting_multi_freeform_title">Auto-Pause with Multiple Popups</string>
     <string name="setting_multi_freeform_desc">Pause masks when 2 or more on-screen popups are visible so tapping another popup won\'t close the top one.</string>
     <string name="setting_auto_start_title">Auto-Resume When Shizuku Is Ready</string>
@@ -153,6 +169,8 @@
     <string name="faq_q5_body">Masks automatically pause when a popup is minimized to the screen edge, when 2+ on-screen popups coexist (configurable), or when a floating keyboard appears, and resize cleanly above docked keyboards.</string>
     <string name="faq_q6_title">6. Does this work in Samsung DeX or on external displays?</string>
     <string name="faq_q6_body">Window detection and masks are intentionally scoped to the built-in phone screen (Display #0). In DeX / Desktop Mode on external displays, apps run in desktop windows by default, so Display #0 isolation prevents accidental dismissal while using DeX.</string>
+    <string name="faq_q7_title">7. How does the optional Bottom Handle Bar work?</string>
+    <string name="faq_q7_body">When enabled, a dual-contrast pill appears just below the popup (default: swipe down for fullscreen via Samsung\'s native transition, swipe up to minimize to a floating icon; both customizable). It automatically hides when the popup is too close to the bottom/navigation bar, extends past the bottom edge, or when the keyboard opens, so it never blocks app inputs or Home gestures. Dragging to move or resize still uses Samsung\'s native top handle and corners for smooth 120Hz tracking.</string>
 
     <!-- Notification & Guard Summaries -->
     <string name="guard_summary_screen_paused">Paused while screen off / locked</string>
@@ -186,6 +204,7 @@
     <string name="mask_status_active_ime_clipped">Active (%1$d strips · keyboard clipped)</string>
     <string name="mask_status_active">Active (%1$d strips · taskId=%2$d)</string>
     <string name="mask_status_dismissing">Removed (dismissing popup)</string>
+    <string name="mask_status_expanding">Removed (expanding to fullscreen)</string>
     <string name="mask_status_screen_off">Paused (screen off · zero overhead)</string>
     <string name="mask_status_locked">Paused (locked · resumes on unlock)</string>
     <string name="mask_status_rotating">Refreshing after screen rotation...</string>

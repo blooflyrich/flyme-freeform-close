@@ -7,6 +7,7 @@ data class MaskLayoutPlan(
     val bottom: PixelRect? = null,
     val left: PixelRect? = null,
     val right: PixelRect? = null,
+    val handleBar: PixelRect? = null,
     val hiddenForIme: Boolean = false,
     val imeClipped: Boolean = false,
     val hiddenForEdgeDock: Boolean = false
@@ -51,7 +52,13 @@ object MaskGeometryCalculator {
         systemBarInsetTopPx: Int = 0,
         systemBarInsetBottomPx: Int = 0,
         systemBarInsetLeftPx: Int = 0,
-        systemBarInsetRightPx: Int = 0
+        systemBarInsetRightPx: Int = 0,
+        bottomHandleEnabled: Boolean = false,
+        bottomGestureInsetPx: Int = 0,
+        handleGapTopPx: Int = 0,
+        handleTouchWidthPx: Int = 0,
+        handleTouchHeightPx: Int = 0,
+        handleMinVisibleFreeformWidthPx: Int = 0
     ): MaskLayoutPlan {
         if (screenWidth <= 0 || screenHeight <= 0 || !freeformBounds.isValidPositive) {
             return MaskLayoutPlan()
@@ -124,11 +131,46 @@ object MaskGeometryCalculator {
         val leftStrip = nonEmptyOrNull(usableLeft, holeTop, holeLeft, holeBottom)
         val rightStrip = nonEmptyOrNull(holeRight, holeTop, usableRight, holeBottom)
 
+        val handleRect = if (
+            bottomHandleEnabled &&
+            !imeVisible &&
+            handleTouchWidthPx > 0 &&
+            handleTouchHeightPx > 0 &&
+            freeformBounds.bottom < screenHeight
+        ) {
+            val handleSafeBottom = minOf(
+                usableBottom,
+                (screenHeight - bottomGestureInsetPx.coerceAtLeast(0)).coerceIn(usableTop, screenHeight)
+            )
+            val handleTop = freeformBounds.bottom + handleGapTopPx.coerceAtLeast(0)
+            val handleBottom = handleTop + handleTouchHeightPx
+            if (handleTop >= usableTop && handleBottom <= handleSafeBottom) {
+                val visibleLeft = maxOf(freeformBounds.left, usableLeft)
+                val visibleRight = minOf(freeformBounds.right, usableRight)
+                val visibleWidth = visibleRight - visibleLeft
+                val minWidth = handleMinVisibleFreeformWidthPx.coerceAtLeast(1)
+                if (visibleWidth >= minWidth) {
+                    val targetWidth = minOf(handleTouchWidthPx, visibleWidth)
+                    val centerX = (visibleLeft + visibleRight) / 2
+                    val maxLeft = (usableRight - targetWidth).coerceAtLeast(usableLeft)
+                    val left = (centerX - targetWidth / 2).coerceIn(usableLeft, maxLeft)
+                    nonEmptyOrNull(left, handleTop, left + targetWidth, handleBottom)
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
         return MaskLayoutPlan(
             top = topStrip,
             bottom = bottomStrip,
             left = leftStrip,
             right = rightStrip,
+            handleBar = handleRect,
             hiddenForIme = false,
             imeClipped = imeClipped
         )

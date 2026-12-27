@@ -7,12 +7,14 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import com.flymeclose.s24.BuildConfig
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.aidl.IFreeformCallback
 import com.flymeclose.s24.aidl.IFreeformService
 import com.flymeclose.s24.data.DismissAction
+import com.flymeclose.s24.data.HandleBarAction
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.service.FreeformGuardService
 import com.flymeclose.s24.util.PermissionHelper
@@ -37,6 +39,7 @@ enum class ServiceConnectionState {
 object ShizukuFreeformClient {
     private const val REQ_CODE_SHIZUKU = 1001
     private const val MAX_UI_LOGS = 120
+    private const val INTERACTION_HINT_THROTTLE_MS = 600L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
@@ -71,6 +74,9 @@ object ShizukuFreeformClient {
 
     @Volatile
     private var pendingPollingPaused = false
+
+    @Volatile
+    private var lastInteractionHintMs = 0L
 
     @Volatile
     private var bindRequested = false
@@ -465,6 +471,18 @@ object ShizukuFreeformClient {
         }
     }
 
+    fun notifyFreeformInteraction() {
+        val svc = service ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastInteractionHintMs < INTERACTION_HINT_THROTTLE_MS) return
+        lastInteractionHintMs = now
+        ioExecutor.execute {
+            runCatching {
+                svc.notifyFreeformInteraction()
+            }
+        }
+    }
+
     fun unbind() {
         userInitiatedUnbind = true
         bindRequested = false
@@ -533,6 +551,26 @@ object ShizukuFreeformClient {
         }.getOrDefault(false)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
         appendClientLog("Client dismissTask($taskId, ${action.prefValue}) -> $ok (${elapsedMs}ms)")
+        return ok to elapsedMs
+    }
+
+    fun performHandleAction(taskId: Int, action: HandleBarAction): Pair<Boolean, Long> {
+        if (action == HandleBarAction.NONE) {
+            return false to 0L
+        }
+        val svc = service
+        if (svc == null || taskId <= 0) {
+            appendClientLog("performHandleAction($taskId, ${action.prefValue}) skipped: service disconnected or invalid taskId")
+            return false to 0L
+        }
+        val startNs = System.nanoTime()
+        val ok = runCatching {
+            svc.dismissTask(taskId, action.code)
+        }.onFailure {
+            appendClientLog("performHandleAction($taskId, ${action.prefValue}) IPC error: ${it.message}")
+        }.getOrDefault(false)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        appendClientLog("Client handleAction($taskId, ${action.prefValue}) -> $ok (${elapsedMs}ms)")
         return ok to elapsedMs
     }
 

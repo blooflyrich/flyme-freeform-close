@@ -386,6 +386,178 @@ class MaskGeometryCalculatorTest {
         assertNoOverlap(plan.activeRects())
     }
 
+    @Test
+    fun bottomHandleBarCentersBelowFreeformAndHidesWhenDisabledOrImeVisible() {
+        val disabled = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 500, 1220, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            bottomHandleEnabled = false,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        assertNull(disabled.handleBar)
+
+        val enabled = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 500, 1220, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        // centerX = (220 + 1220) / 2 = 720, width = 390 -> [525, 1908, 915, 1998]
+        assertEquals(PixelRect(525, 1908, 915, 1998), enabled.handleBar)
+        // Perimeter activeCount stays 4
+        assertEquals(4, enabled.activeCount)
+
+        val withIme = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(220, 400, 1220, 1800),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = true,
+            imeHeightPx = 1140,
+            imeBounds = PixelRect(0, 1980, 1440, 3120),
+            imeSafetyBufferPx = 30,
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        assertNull(withIme.handleBar)
+    }
+
+    @Test
+    fun bottomHandleBarShowsOnRealS24UPopupAndHidesNearBottomOffScreenOrNavBar() {
+        // Real S24U org.breezyweather default popup bounds [115, 1399, 1339, 2959]
+        // With 14dp (~52px) gesture reserve -> safeBottom = 3068; handle = [2967, 3057] <= 3068
+        val s24uDefault = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(115, 1399, 1339, 2959),
+            freeformMarginPx = 75,
+            edgeGestureMarginPx = 90,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0,
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        // visibleLeft = 115, visibleRight = 1339, centerX = 727 -> [532, 2967, 922, 3057]
+        assertEquals(PixelRect(532, 2967, 922, 3057), s24uDefault.handleBar)
+
+        // Near bottom (bottom = 3040 -> handleBottom = 3138 > 3068)
+        val nearBottom = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(115, 1399, 1339, 3040),
+            freeformMarginPx = 75,
+            edgeGestureMarginPx = 90,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0,
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        assertNull(nearBottom.handleBar)
+
+        // Off-screen bottom (bottom = 3250 > 3120)
+        val offScreen = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(115, 1399, 1339, 3250),
+            freeformMarginPx = 75,
+            edgeGestureMarginPx = 90,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0,
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        assertNull(offScreen.handleBar)
+
+        // 3-button nav bar collision (navBottom = 144 -> safeBottom = 2976; handleBottom = 3057 > 2976)
+        val navBarCollision = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(115, 1399, 1339, 2959),
+            freeformMarginPx = 75,
+            edgeGestureMarginPx = 90,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 144,
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 144,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        assertNull(navBarCollision.handleBar)
+    }
+
+    @Test
+    fun bottomHandleBarCentersOnVisibleHorizontalSpanWhenSlightlyProtruding() {
+        // Freeform protrudes 150px left (below edge-dock threshold of 40%): [-150, 500, 850, 1900]
+        // usableLeft = 72, visible span = [72, 850] (width = 778), centerX = 461 -> [266, 1908, 656, 1998]
+        val plan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(-150, 500, 850, 1900),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 72,
+            imeVisible = false,
+            imeHeightPx = 0,
+            imeBounds = PixelRect(),
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+        assertEquals(PixelRect(266, 1908, 656, 1998), plan.handleBar)
+    }
+
     private fun assertNoOverlap(rects: List<PixelRect>) {
         for (i in rects.indices) {
             for (j in i + 1 until rects.size) {

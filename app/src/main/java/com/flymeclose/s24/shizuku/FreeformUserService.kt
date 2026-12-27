@@ -62,6 +62,11 @@ class FreeformUserService : IFreeformService.Stub() {
     private var lastIsEdgeDocked: Boolean = false
     private var lastActivityTimeNs: Long = System.nanoTime()
     private var edgeDockWakeUntilNs: Long = 0L
+    @Volatile
+    private var interactionWakeUntilNs: Long = 0L
+    private var interactionFastTickCount: Int = 0
+    private var consecutiveStaticInteractionHints: Int = 0
+    private var lastInteractionHintNs: Long = 0L
     private var scheduledPollIntervalMs: Long = -1L
 
     private val taskStackRefreshPending = AtomicBoolean(false)
@@ -127,6 +132,9 @@ class FreeformUserService : IFreeformService.Stub() {
         log("UserService destroy() called")
         taskStackRefreshPending.set(false)
         edgeDockWakeUntilNs = 0L
+        interactionWakeUntilNs = 0L
+        interactionFastTickCount = 0
+        consecutiveStaticInteractionHints = 0
         openingRecheckAttempts = 0
         runCatching { pollFuture?.cancel(false) }
         runCatching { debouncedFuture?.cancel(false) }
@@ -195,7 +203,7 @@ class FreeformUserService : IFreeformService.Stub() {
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         log("dismissTask($taskId, mode=$actionMode) result=$ok in ${"%.1f".format(elapsedMs)}ms")
         scheduleDelayedRefresh("postDismissTask", delayMs = 60L)
-        if (ok) {
+        if (ok && actionMode != FreeformProbeEngine.DISMISS_ACTION_EXPAND_FULLSCREEN) {
             schedulePostDismissZombieImeRecovery(taskId, allowDumpFallback)
         }
         return ok
@@ -234,6 +242,9 @@ class FreeformUserService : IFreeformService.Stub() {
                 taskStackRefreshPending.set(false)
                 scheduledPollIntervalMs = -1L
                 edgeDockWakeUntilNs = 0L
+                interactionWakeUntilNs = 0L
+                interactionFastTickCount = 0
+                consecutiveStaticInteractionHints = 0
                 openingRecheckAttempts = 0
                 taskStackBridge.unregister(::log)
                 listenerRegistered = false
@@ -261,6 +272,37 @@ class FreeformUserService : IFreeformService.Stub() {
             executor.execute {
                 if (!destroyed && logStreamingEnabled) {
                     broadcastState(lastSnapshot)
+                }
+            }
+        }
+    }
+
+    override fun notifyFreeformInteraction() {
+        if (destroyed || pollingPaused) return
+        runCatching {
+            executor.execute {
+                if (destroyed || pollingPaused) return@execute
+                if (!lastSnapshot.hasFreeform || lastIsEdgeDocked || lastSnapshot.imeVisible) {
+                    return@execute
+                }
+                val nowNs = System.nanoTime()
+                val elapsedNs = if (lastInteractionHintNs > 0L) {
+                    (nowNs - lastInteractionHintNs).coerceAtLeast(0L)
+                } else {
+                    Long.MAX_VALUE
+                }
+                if (elapsedNs >= INTERACTION_STATIC_STREAK_RESET_NS) {
+                    consecutiveStaticInteractionHints = 0
+                }
+                if (!shouldArmInteractionWake(consecutiveStaticInteractionHints, elapsedNs)) {
+                    lastInteractionHintNs = nowNs
+                    return@execute
+                }
+                consecutiveStaticInteractionHints++
+                lastInteractionHintNs = nowNs
+                interactionWakeUntilNs = nowNs + INTERACTION_WAKE_WINDOW_MS * 1_000_000L
+                if (scheduledPollIntervalMs != INTERACTION_WAKE_POLL_MS || pollFuture == null) {
+                    scheduleNextPollLocked()
                 }
             }
         }
@@ -321,6 +363,7 @@ class FreeformUserService : IFreeformService.Stub() {
             debouncedFuture = executor.schedule({
                 taskStackRefreshPending.set(false)
                 if (!destroyed && !pollingPaused) {
+                    consecutiveStaticInteractionHints = 0
                     lastActivityTimeNs = System.nanoTime()
                     refreshStateInternal(
                         forceBroadcast = false,
@@ -432,6 +475,7 @@ class FreeformUserService : IFreeformService.Stub() {
         val nowNs = System.nanoTime()
         val unchangedMs = (nowNs - lastActivityTimeNs) / 1_000_000L
         val edgeDockWakeActive = lastIsEdgeDocked && nowNs < edgeDockWakeUntilNs
+        val interactionWakeActive = !lastIsEdgeDocked && !lastSnapshot.imeVisible && nowNs < interactionWakeUntilNs
         return computeNextPollIntervalMs(
             hasFreeform = lastSnapshot.hasFreeform,
             listenerRegistered = listenerRegistered,
@@ -439,6 +483,7 @@ class FreeformUserService : IFreeformService.Stub() {
             isEdgeDocked = lastIsEdgeDocked,
             unchangedDurationMs = unchangedMs,
             edgeDockWakeActive = edgeDockWakeActive,
+            interactionWakeActive = interactionWakeActive,
             activeFastMs = activePollIntervalMs,
             idleMs = idlePollIntervalMs
         )
@@ -454,12 +499,14 @@ class FreeformUserService : IFreeformService.Stub() {
         val delayMs = computeCurrentPollIntervalMsLocked()
         if (delayMs <= 0L) {
             imeFastTickCount = 0
+            interactionFastTickCount = 0
             scheduledPollIntervalMs = 0L
             return
         }
 
         scheduledPollIntervalMs = delayMs
         if (lastSnapshot.hasFreeform && lastSnapshot.imeVisible) {
+            interactionFastTickCount = 0
             pollFuture = executor.schedule({
                 imeFastTickCount++
                 if (imeFastTickCount % IME_FULL_REFRESH_MODULO == 0) {
@@ -473,8 +520,29 @@ class FreeformUserService : IFreeformService.Stub() {
                 }
                 scheduleNextPollLocked()
             }, delayMs, TimeUnit.MILLISECONDS)
+        } else if (delayMs == INTERACTION_WAKE_POLL_MS &&
+            lastSnapshot.hasFreeform &&
+            !lastSnapshot.imeVisible &&
+            !lastIsEdgeDocked
+        ) {
+            imeFastTickCount = 0
+            pollFuture = executor.schedule({
+                interactionFastTickCount++
+                val pollReason = if (interactionFastTickCount % INTERACTION_FULL_IME_MODULO == 0) {
+                    "poll"
+                } else {
+                    "poll_interaction"
+                }
+                refreshStateInternal(
+                    forceBroadcast = false,
+                    reason = pollReason,
+                    rescheduleIfNeeded = false
+                )
+                scheduleNextPollLocked()
+            }, delayMs, TimeUnit.MILLISECONDS)
         } else {
             imeFastTickCount = 0
+            interactionFastTickCount = 0
             pollFuture = executor.schedule({
                 refreshStateInternal(
                     forceBroadcast = false,
@@ -550,6 +618,13 @@ class FreeformUserService : IFreeformService.Stub() {
         val ime = if (snap != null && !isEdgeDocked) {
             if (preProbedIme != null) {
                 preProbedIme
+            } else if (reason == "poll_interaction") {
+                imeProbe.probeImeFastPathOnly(::log) ?: ImeProbeResult(
+                    visible = previous.imeVisible,
+                    height = previous.imeHeight,
+                    bounds = previous.imeBounds,
+                    source = previous.imeSource
+                )
             } else if (shouldUseFastImeProbeOnMount(wasActive, wasEdgeDocked, reason)) {
                 val fastIme = imeProbe.probeImeFastPathOnly(::log)
                 if (fastIme != null) {
@@ -677,6 +752,12 @@ class FreeformUserService : IFreeformService.Stub() {
             }
         }
 
+        if (geometryChanged || !info.hasFreeform || isEdgeDocked || info.imeVisible) {
+            interactionWakeUntilNs = 0L
+            interactionFastTickCount = 0
+            consecutiveStaticInteractionHints = 0
+        }
+
         if (!info.hasFreeform || !isEdgeDocked) {
             edgeDockWakeUntilNs = 0L
         } else if (shouldTriggerEdgeDockWake(
@@ -788,6 +869,11 @@ class FreeformUserService : IFreeformService.Stub() {
         internal const val EDGE_DOCKED_POLL_MS = 1300L
         internal const val EDGE_DOCK_WAKE_POLL_MS = 65L
         internal const val EDGE_DOCK_WAKE_WINDOW_MS = 1200L
+        internal const val INTERACTION_WAKE_POLL_MS = 140L
+        internal const val INTERACTION_WAKE_WINDOW_MS = 1500L
+        internal const val INTERACTION_MAX_STATIC_BURSTS = 3
+        internal const val INTERACTION_STATIC_STREAK_RESET_NS = 4_000_000_000L
+        private const val INTERACTION_FULL_IME_MODULO = 4
         internal const val STABLE_BACKOFF_AFTER_MS = 3000L
         internal const val DEFAULT_IDLE_POLL_MS = 1500L
         internal const val IME_ACTIVE_POLL_MS = 75L
@@ -868,10 +954,12 @@ class FreeformUserService : IFreeformService.Stub() {
             isEdgeDocked: Boolean,
             unchangedDurationMs: Long,
             edgeDockWakeActive: Boolean = false,
+            interactionWakeActive: Boolean = false,
             activeFastMs: Long = DEFAULT_ACTIVE_POLL_MS,
             activeStableMs: Long = ACTIVE_STABLE_POLL_MS,
             edgeDockedMs: Long = EDGE_DOCKED_POLL_MS,
             edgeDockWakeMs: Long = EDGE_DOCK_WAKE_POLL_MS,
+            interactionWakeMs: Long = INTERACTION_WAKE_POLL_MS,
             idleMs: Long = DEFAULT_IDLE_POLL_MS,
             imeActiveMs: Long = IME_ACTIVE_POLL_MS,
             imeMediumMs: Long = IME_MEDIUM_POLL_MS,
@@ -893,7 +981,20 @@ class FreeformUserService : IFreeformService.Stub() {
             if (isEdgeDocked) {
                 return if (edgeDockWakeActive) edgeDockWakeMs else edgeDockedMs
             }
+            if (interactionWakeActive) {
+                return interactionWakeMs
+            }
             return if (unchangedDurationMs >= stableThresholdMs) activeStableMs else activeFastMs
+        }
+
+        internal fun shouldArmInteractionWake(
+            consecutiveStaticBursts: Int,
+            elapsedSinceLastHintNs: Long,
+            maxStaticBursts: Int = INTERACTION_MAX_STATIC_BURSTS,
+            streakResetNs: Long = INTERACTION_STATIC_STREAK_RESET_NS
+        ): Boolean {
+            if (elapsedSinceLastHintNs >= streakResetNs) return true
+            return consecutiveStaticBursts < maxStaticBursts
         }
 
         internal fun shouldTriggerEdgeDockWake(

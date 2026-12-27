@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（`v1.6.2` 已提交并打 Tag `v1.6.2`，同步推送至 GitHub 触发 Release）
-- **当前版本**：`v1.6.2`（`versionCode = 15`，`versionName = "1.6.2"`）
-- **更新时间**：`2026-12-19`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,707,213` 字节 / 约 `2.58 MB`，正式 Release 签名）
-- **验证状态**：16 个单测套件共 66 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误（51 warnings）；`C:\Users\lanxi\.gradle` 不存在；**S24 Ultra（`SM-S9280` / Android 16）已覆盖升级至 `v1.6.2 (versionCode=15)`，单实例运行零崩溃；用户已实机确认“QQ 小窗输入【好的】→ 收起 CyIME → 立刻点击关闭无穿透、FV 悬浮球返回手势正常、三星侧边栏正常呼出”；已同步更新 `README.md` 引导与特性说明，正式提交并推送 Tag `v1.6.2`**。
+- **Git 分支与版本**：`main`（`v1.7.0` 已提交并推送 Tag `v1.7.0` 触发 GitHub Actions Release）
+- **当前版本**：`v1.7.0`（`versionCode = 16`，`versionName = "1.7.0"`）
+- **更新时间**：`2026-12-27`
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,736,009` 字节 / 约 `2.61 MB`，正式 Release 签名）
+- **验证状态**：17 个单测套件共 76 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；`C:\Users\lanxi\.gradle` 不存在；**S24 Ultra（`SM-S9280` / Android 16）已通过 `adb install -r` 覆盖升级至优化版 `v1.7.0 (versionCode=16)`，单实例运行零崩溃，拖动淡隐、松手跟随、按需 `token` 下滑全屏、上滑收起悬浮气泡与外点关闭全部验证通过**。
 
 ---
 
@@ -26,11 +26,53 @@
 | `v1.5.2` | 已提交（Tag `v1.5.2`） | 消除开小窗挂载延迟（移除首次挂载前 `window windows` 同步阻塞、收紧 `ITaskStackListener` 闲置防抖至 `25ms`、识别开窗过渡态 `isVisibleRequested`）并补全受限窗口同包状态刷新与诊断日志。 |
 | `v1.6.0` | `3d9f911`（已提交，Tag `v1.6.0`） | 应用内检查更新、可选下载渠道（GitHub 直连 / 自定义 HTTPS 镜像 / 浏览器打开）、SHA-256 与包名校验以及 `FileProvider` 系统安装器自更新闭环。 |
 | `v1.6.1` | `aad6a9b`（已提交，Tag `v1.6.1`） | 小窗开窗/外点关闭延迟优化（快路径 IME 探测、先派发关闭再撤罩、禁用遮罩过渡动画、冷却期满自动补挂）、`README` Releases 传送门与功能演示 GIF、以及正式 Release 固定签名全面启用（本机 + GitHub Actions）。 |
-| `v1.6.2` | 已提交（Tag `v1.6.2`） | **输入法收起穿透根治、关闭动画连点护盾、关闭后僵尸 IME 自愈与孤儿探针清理**：回退 Android 16 悬浮窗误报 `false` 的 `WindowInsets.isVisible(ime())` 乐观恢复；改用三段式 IME 退避轮询（`75ms / 120ms / 220ms`，`IME_FULL_REFRESH_MODULO = 8`）+ 收起双阶段复检（`60ms`/`220ms`）；保留 `View.GONE` 热槽位与 `BOTTOM` 优先恢复；新增 `PostDismissShieldTracker`（`220ms`）吸收关闭动画期间补点穿透；新增关闭后僵尸 IME 检测与服务端直调收起自愈（修复 FV 悬浮球返回失效与三星侧边栏消失）；保留 `ProbeProcessGuard` 启动清理孤儿 `:freeform_probe` 与 0 回调 `15s` 自退守护；同步更新 `README.md` 引导；66 项单测与 Lint 全绿并经 S24U 实机验收。 |
+| `v1.6.2` | `aa2fcb9`（已提交，Tag `v1.6.2`） | **输入法收起穿透根治、关闭动画连点护盾、关闭后僵尸 IME 自愈与孤儿探针清理**：回退 Android 16 悬浮窗误报 `false` 的 `WindowInsets.isVisible(ime())` 乐观恢复；改用三段式 IME 退避轮询（`75ms / 120ms / 220ms`，`IME_FULL_REFRESH_MODULO = 8`）+ 收起双阶段复检（`60ms`/`220ms`）；保留 `View.GONE` 热槽位与 `BOTTOM` 优先恢复；新增 `PostDismissShieldTracker`（`220ms`）吸收关闭动画期间补点穿透；新增关闭后僵尸 IME 检测与服务端直调收起自愈（修复 FV 悬浮球返回失效与三星侧边栏消失）；保留 `ProbeProcessGuard` 启动清理孤儿 `:freeform_probe` 与 0 回调 `15s` 自退守护；同步更新 `README.md` 引导；66 项单测与 Lint 全绿并经 S24U 实机验收。 |
+| `v1.7.0` | 已提交（Tag `v1.7.0`） | **可选「小窗底部小白条（魅族手势）」**：默认关闭，开启后在小窗底边外侧正下方挂载第 5 独立窄胶囊悬浮窗 `FlymeCloseMask_HANDLE`（黑白双对比度 + 阻尼跟手拉长 + 轻震反馈），默认**下滑调用三星原生 `IMultiTaskingBinder.exitMultiWindow(tokenBinder, true)` 切换全屏**、**上滑收起为悬浮图标**（两方向均支持自定义为全屏/悬浮图标/关闭/退后台/无动作）；贴近底边/导航栏/手势区、超出屏幕外、软键盘弹出、贴边、白名单、多小窗及受保护页面时自动隐藏；75 项单测与 Lint 全绿并经 S24U 实机验收。 |
 
 ---
 
-## 3. `v1.6.2` 已完成改动清单
+## 3. `v1.7.0` 已完成改动清单
+
+1. **设置模型与 Shizuku 原生全屏动作（`OverlaySettingsRepository.kt`、`FreeformProbeEngine.kt`、`FreeformUserService.kt`、`ShizukuFreeformClient.kt`）**：
+   - 新增 `HandleBarAction`（`NONE` / `REMOVE_TASK` / `MOVE_TO_BACK` / `MINIMIZE_BUBBLE` / `EXPAND_FULLSCREEN`）及持久化项 `bottomHandleEnabled`（默认 `false`）、`handleSwipeDownAction`（默认 `EXPAND_FULLSCREEN`）、`handleSwipeUpAction`（默认 `MINIMIZE_BUBBLE`）；
+   - `FreeformProbeEngine` 缓存 `TaskInfo.token` (`WindowContainerToken.asBinder()`)，新增 `expandTaskToFullscreen()` 主路径调用实机验证通过的 `IMultiTaskingBinder.exitMultiWindow(tokenBinder, true)`（UID 2000 持有 `MANAGE_ACTIVITY_TASKS`，自带 One UI 原生 `CHANGE` 放大动画与 DeX 保护），并保留 `startActivityFromRecents` + `setLaunchWindowingMode(1)` 兜底；
+   - `FreeformUserService.dismissTask()` 对 `DISMISS_ACTION_EXPAND_FULLSCREEN` 跳过关闭后僵尸 IME 自愈检测；`ShizukuFreeformClient` 新增 `performHandleAction()`。
+2. **小白条几何计算、手势识别与独立悬浮窗（`MaskGeometryCalculator.kt`、`BottomHandleGestureRecognizer.kt`、`BottomHandlePillView.kt`、`MaskOverlayManager.kt`、`FreeformGuardService.kt`）**：
+   - `MaskLayoutPlan` 新增 `handleBar: PixelRect?`（不影响原有 4 窗 `activeCount`/`activeRects()`）；仅在关闭 IME、底边未超屏且距离底部安全界（导航栏或最多 `14dp` 手势保留区）足够时挂载，并按小窗屏内可见宽度水平居中；
+   - 新增纯 Kotlin `BottomHandleGestureRecognizer`（单指纵向主导判定、常规拖拽阈值 + 快速轻扫兜底、迟滞取消、`newlyArmed` 边缘触发与多指/取消保护）；
+   - 新增 `BottomHandlePillView`（`76dp × 4dp` 全圆角双对比度胶囊：半透明白填充 + `1dp` 深灰细描边，激活时微宽提亮，调试红罩开启时以半透明蓝色标记热区）；
+   - `MaskOverlayManager` 以独立窗口 `FlymeCloseMask_HANDLE` 挂载（`Slot.BOTTOM` 新增时强制重挂确保 Z 序在最上），支持 `120ms` 淡入、下滑全屏立即撤罩（不启用 `220ms` 连点护盾）以及关闭/最小化/外点触发时立即移除小白条；
+   - `FreeformGuardService` 接入 `onHandleAction` 回调并在失败时清除冷却并刷新恢复状态。
+3. **首页设置 UI、FAQ 与中英文国际化（`activity_main.xml`、`dialog_faq.xml`、`MainActivity.kt`、`strings.xml`、`values-zh-rCN/strings.xml`）**：
+   - 首页「常用配置」新增「小窗底部小白条（魅族手势）」开关及展开式下滑/上滑动作选择行，FAQ 新增 Q7 说明，全量补齐 1:1 英文/简体中文文案。
+4. **单元测试与版本号升级（`DismissActionTest.kt`、`BottomHandleGestureRecognizerTest.kt`、`MaskGeometryCalculatorTest.kt`、`app/build.gradle.kts`）**：
+   - 新增 `HandleBarAction` 映射单测、`BottomHandleGestureRecognizerTest`（5 项）与 `MaskGeometryCalculatorTest` 小白条几何/避让单测（3 项），总计 **17 个测试套件 75 项单元测试全绿**；升级至 `versionCode = 16`、`versionName = "1.7.0"`。
+
+5. **拖动瞬间淡隐、轻量唤醒跟随、视觉弱化与性能收口（`IFreeformService.aidl`、`FreeformUserService.kt`、`ShizukuFreeformClient.kt`、`FreeformProbeEngine.kt`、`BottomHandlePillView.kt`、`MaskOverlayManager.kt`）**：
+   - `FlymeCloseMask_HANDLE` 开启 `FLAG_WATCH_OUTSIDE_TOUCH`，触碰小窗顶栏/内容准备拖动瞬间 `65ms` 将绘制层 `visualAlpha` 淡隐至 `0f`（保持窗口 `alpha = 1.0f` 规避 Android 16 低透明度丢弃触摸）；`1.6s` 未更新后柔淡回暗化态（`160ms`）；
+   - **交互唤醒功耗收口**：`notifyFreeformInteraction()` 节流提至 `600ms`，唤醒间隔调整为 **`140ms`**、窗口收紧为 **`1500ms`**，不再重置 `lastActivityTimeNs`；`geometryChanged` 落地立即清零唤醒窗口，且连续 `3` 次静态触碰无位移后暂停续期（安静 `4s` 自动复位），避免小窗内连续滑内容时长时间钉在高频轮询；
+   - **GPU/LTPO 帧去重**：`BottomHandlePillView` 缓存上次写入的整型填充/描边颜色与 `alpha`，整数值未变时跳过 `invalidate()`，并收紧暗化/恢复时长为 **`180ms` / `160ms`**；
+   - **热路径零额外分配与反射**：`FreeformProbeEngine.queryFreeformSelection()` 移除每轮 `HashMap` 与 `TaskInfo.token` 反射，改为 `expandTaskToFullscreen()` 执行时按需 `findTaskTokenBinderLive()`；`MaskOverlayManager` 仅在开启小白条时读取 `mandatorySystemGestures()`，并预分配复用 `handleIdleDimRunnable` / `handleRestoreRunnable`；
+   - 胶囊视觉收细弱化为 **`56dp × 3.2dp`**、半透明白填充 `0x99FFFFFF` + `0.75dp` 细描边 `0x26000000`，静止 `1.6s` 自动暗化至 `0.38f`（直接触碰白条即 `70ms` 提亮至清晰态）；
+   - `FreeformPollingPolicyTest` 补充 `140ms` `interactionWakeActive` 及 `shouldArmInteractionWake` 上限复位单测（总计 **17 个测试套件 76 项单测全绿**）。
+
+### `v1.7.0` S24 Ultra（Android 16）无线 ADB 实机验收（`2026-12-27`）
+- **覆盖升级与单实例**：`adb install -r app/build/outputs/apk/release/app-release.apk` 成功（`versionCode=16`、`versionName=1.7.0`），确认单实例 `com.flymeclose.s24`（`PID 30083`）与单实例 `:freeform_probe`（`PID 30198`），`logcat` 无崩溃异常。
+- **默认关闭验证**：首次升级启动 `org.breezyweather` 自由小窗仅挂载 `RIGHT`/`LEFT`/`BOTTOM`/`TOP` 4 窗，无 `FlymeCloseMask_HANDLE`。
+- **开关 UI 与 Z 序验证**：开启「小窗底部小白条（魅族手势）」后正常展开「小白条下滑动作：切换为全屏」与「小白条上滑动作：收起为悬浮图标」；`FlymeCloseMask_HANDLE`（`Window #18/20`，带 `WATCH_OUTSIDE_TOUCH` 且 `alpha=1`）严格位于 `FlymeCloseMask_BOTTOM` 之上。
+- **拖动中淡隐与三组截屏实测**：
+  - **静止态（`+2.3s`）**：胶囊纤细柔和、存在感极低，清晰但不抢眼；
+  - **向下拖动中（`+550ms`）**：小窗经过原白条位置（`y=1808`）时**白条完全消失**，零覆盖小窗内容；
+  - **松手后（`+350ms`）**：白条已追踪移动至新底边（`[524,2624][914,2714]`）并柔和淡入。
+- **手势与边界回归**：
+  - **下滑小白条（按需 `findTaskTokenBinderLive`）** → `org.breezyweather` 立即切为 `mode=fullscreen`，5 个悬浮窗全部撤除；
+  - **上滑小白条** → 收起为三星原生 `FreeformContainer` 悬浮图标，任务 `visible=false`，5 个悬浮窗全部撤除；
+  - **缩放至贴底（`bottom=3070`）** → `FlymeCloseMask_HANDLE` 自动隐藏、4 条外点遮罩保持正常；
+  - **缩回中屏后点击外部 `(720, 350)`** → 正常关闭小窗并撤除全部 5 个窗口。
+
+---
+
+## 4. `v1.6.2` 已完成改动清单（归档）
 
 1. **回退 `WindowInsets.isVisible(ime())` 误判恢复，改用低开销三段式 IME 轮询（`IFreeformService.aidl`、`ShizukuFreeformClient.kt`、`FreeformGuardService.kt`、`MaskOverlayManager.kt`、`FreeformUserService.kt`）**：
    - 实机 `logcat` 证实 Android 16 会剥离 `TYPE_APPLICATION_OVERLAY` 非焦点窗口的 `IME` 可见态，导致 `08:50:42.300` 打字期间 `insets.isVisible(ime())` 恒返回 `false` 而误弹 `BOTTOM`/`LEFT`/`RIGHT`；

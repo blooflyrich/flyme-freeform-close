@@ -198,6 +198,27 @@ class FreeformGuardService : Service() {
                         }
                     }
                 }
+            },
+            onHandleAction = { taskId, action ->
+                serviceScope.launch(Dispatchers.IO) {
+                    val (ok, _) = ShizukuFreeformClient.performHandleAction(taskId, action)
+                    if (!ok) {
+                        val latest = ShizukuFreeformClient.refreshNow()
+                        withContext(Dispatchers.Main) {
+                            maskOverlayManager.clearCloseCooldown(taskId)
+                            if (!screenPaused &&
+                                _isRunning.value &&
+                                ShizukuFreeformClient.connectionState.value == ServiceConnectionState.CONNECTED
+                            ) {
+                                applyCurrentStateToOverlayAndNotification(
+                                    info = latest ?: ShizukuFreeformClient.windowInfo.value,
+                                    settings = OverlaySettingsRepository.settings.value,
+                                    connState = ServiceConnectionState.CONNECTED
+                                )
+                            }
+                        }
+                    }
+                }
             }
         )
         activeInstance = this

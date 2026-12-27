@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import com.flymeclose.s24.R
 import com.flymeclose.s24.aidl.FreeformWindowInfo
+import com.flymeclose.s24.data.HandleBarAction
 import com.flymeclose.s24.data.OverlaySettings
 import com.flymeclose.s24.shizuku.PixelRect
 import com.flymeclose.s24.shizuku.ShizukuFreeformClient
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.lang.reflect.Field
 import java.util.EnumMap
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class MaskPauseReason {
@@ -42,7 +44,8 @@ enum class MaskPauseReason {
 
 class MaskOverlayManager(
     context: Context,
-    private val onOutsideTapClose: (taskId: Int) -> Unit
+    private val onOutsideTapClose: (taskId: Int) -> Unit,
+    private val onHandleAction: (taskId: Int, action: HandleBarAction) -> Unit = { _, _ -> }
 ) {
     private enum class Slot {
         TOP,
@@ -63,6 +66,20 @@ class MaskOverlayManager(
     private val layoutParams = EnumMap<Slot, WindowManager.LayoutParams>(Slot::class.java)
     private val lastBgColors = EnumMap<Slot, Int>(Slot::class.java)
 
+    private var handleView: BottomHandlePillView? = null
+    private var handleLayoutParams: WindowManager.LayoutParams? = null
+    private var lastHandleDebugTint: Boolean = false
+    private var handleHiddenForOutsideTouch: Boolean = false
+    private val handleIdleDimRunnable = Runnable {
+        if (!handleHiddenForOutsideTouch) {
+            handleView?.fadeVisualAlphaTo(HANDLE_IDLE_DIM_ALPHA, HANDLE_IDLE_DIM_DURATION_MS)
+        }
+    }
+    private val handleRestoreRunnable = Runnable {
+        handleHiddenForOutsideTouch = false
+        handleView?.fadeVisualAlphaTo(HANDLE_IDLE_DIM_ALPHA, HANDLE_RESTORE_FADE_MS)
+    }
+
     private var activeTaskId: Int = -1
     private val cooldownTracker = CloseCooldownTracker(CLOSE_COOLDOWN_MS)
     private val postDismissShield = PostDismissShieldTracker(POST_DISMISS_SHIELD_MS)
@@ -79,6 +96,12 @@ class MaskOverlayManager(
 
     @Volatile
     private var hapticFeedbackEnabled: Boolean = false
+
+    @Volatile
+    private var handleSwipeDownAction: HandleBarAction = HandleBarAction.EXPAND_FULLSCREEN
+
+    @Volatile
+    private var handleSwipeUpAction: HandleBarAction = HandleBarAction.MINIMIZE_BUBBLE
 
     private val _overlayStatus = MutableStateFlow(appContext.getString(R.string.mask_status_removed))
     val overlayStatus: StateFlow<String> = _overlayStatus.asStateFlow()
@@ -135,6 +158,7 @@ class MaskOverlayManager(
         lastPendingInfo = null
         lastPendingSettings = null
         doubleTapGate.reset()
+        removeHandleView()
         activeTaskId = -1
         postDismissShield.arm(taskId, nowMs)
         _pauseReason.value = MaskPauseReason.NONE
@@ -172,6 +196,8 @@ class MaskOverlayManager(
         cancelCooldownRetry()
         doubleTapToClose = settings.doubleTapToClose
         hapticFeedbackEnabled = settings.hapticFeedbackEnabled
+        handleSwipeDownAction = settings.handleSwipeDownAction
+        handleSwipeUpAction = settings.handleSwipeUpAction
 
         val now = SystemClock.uptimeMillis()
         if (!hasOverlayPermission(now)) {
@@ -240,10 +266,23 @@ class MaskOverlayManager(
             WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
         )
         val density = appContext.resources.displayMetrics.density
+        val showBottomHandle = settings.bottomHandleEnabled && !info.overlayForceHidden
 
         val freeformMarginPx = (settings.freeformMarginDp * density).roundToInt()
         val edgeMarginPx = (settings.edgeGestureMarginDp * density).roundToInt()
         val imeBufferPx = (IME_SAFETY_BUFFER_DP * density).roundToInt()
+        val handleBottomGestureInsetPx = if (showBottomHandle) {
+            val mandatoryGestures = windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.mandatorySystemGestures()
+            )
+            val handleMaxGestureReservePx = (HANDLE_MAX_GESTURE_RESERVE_DP * density).roundToInt()
+            maxOf(
+                systemBars.bottom,
+                minOf(mandatoryGestures.bottom, handleMaxGestureReservePx)
+            )
+        } else {
+            0
+        }
 
         val plan = MaskGeometryCalculator.compute(
             screenWidth = screenW,
@@ -272,7 +311,13 @@ class MaskOverlayManager(
             // by the system SPY gesture monitor above overlays and drags are ignored by the mask.
             systemBarInsetBottomPx = systemBars.bottom,
             systemBarInsetLeftPx = systemBars.left,
-            systemBarInsetRightPx = systemBars.right
+            systemBarInsetRightPx = systemBars.right,
+            bottomHandleEnabled = showBottomHandle,
+            bottomGestureInsetPx = handleBottomGestureInsetPx,
+            handleGapTopPx = (HANDLE_GAP_TOP_DP * density).roundToInt(),
+            handleTouchWidthPx = (HANDLE_TOUCH_WIDTH_DP * density).roundToInt(),
+            handleTouchHeightPx = (HANDLE_TOUCH_HEIGHT_DP * density).roundToInt(),
+            handleMinVisibleFreeformWidthPx = (HANDLE_MIN_VISIBLE_FREEFORM_WIDTH_DP * density).roundToInt()
         )
 
         if (plan.hiddenForEdgeDock) {
@@ -297,6 +342,7 @@ class MaskOverlayManager(
         val tintColor = if (settings.debugRedOverlay) DEBUG_RED_COLOR else Color.TRANSPARENT
         val keepWarmWhenEmpty = info.imeVisible
         val prioritizeBottomFirst = lastPlanImeClipped && !plan.imeClipped
+        val hadBottomView = views.containsKey(Slot.BOTTOM)
         if (!applyFourWindowSlots(
                 plan = plan,
                 tintColor = tintColor,
@@ -306,6 +352,12 @@ class MaskOverlayManager(
         ) {
             return
         }
+        val bottomNewlyAdded = !hadBottomView && views.containsKey(Slot.BOTTOM)
+        applyHandleSlot(
+            rect = plan.handleBar,
+            debugTint = settings.debugRedOverlay,
+            forceReattachOnTop = bottomNewlyAdded
+        )
         lastPlanImeClipped = plan.imeClipped
 
         val count = plan.activeCount
@@ -431,6 +483,116 @@ class MaskOverlayManager(
         return true
     }
 
+    private fun cancelHandleVisualTimers() {
+        mainHandler.removeCallbacks(handleRestoreRunnable)
+        mainHandler.removeCallbacks(handleIdleDimRunnable)
+    }
+
+    private fun scheduleHandleIdleDim() {
+        mainHandler.removeCallbacks(handleIdleDimRunnable)
+        mainHandler.postDelayed(handleIdleDimRunnable, HANDLE_IDLE_DIM_DELAY_MS)
+    }
+
+    private fun onHandleOutsideTouch() {
+        handleHiddenForOutsideTouch = true
+        mainHandler.removeCallbacks(handleIdleDimRunnable)
+        mainHandler.removeCallbacks(handleRestoreRunnable)
+        handleView?.fadeVisualAlphaTo(0f, HANDLE_OUTSIDE_HIDE_FADE_MS)
+        mainHandler.postDelayed(handleRestoreRunnable, HANDLE_OUTSIDE_RESTORE_DELAY_MS)
+        ShizukuFreeformClient.notifyFreeformInteraction()
+    }
+
+    private fun applyHandleSlot(
+        rect: PixelRect?,
+        debugTint: Boolean,
+        forceReattachOnTop: Boolean
+    ) {
+        if (rect == null || !rect.isValidPositive) {
+            removeHandleView()
+            return
+        }
+        if (forceReattachOnTop && handleView != null) {
+            removeHandleView()
+        }
+        val existingView = handleView
+        val existingParams = handleLayoutParams
+        val density = appContext.resources.displayMetrics.density
+        if (existingView == null || existingParams == null) {
+            handleHiddenForOutsideTouch = false
+            cancelHandleVisualTimers()
+            val view = BottomHandlePillView(appContext).apply {
+                setDebugTint(debugTint)
+                setOnTouchListener(BottomHandleTouchListener())
+                setVisualAlphaImmediate(0f)
+            }
+            val params = createOverlayParams(HANDLE_WINDOW_TITLE, rect, watchOutsideTouch = true)
+            runCatching {
+                windowManager.addView(view, params)
+                handleView = view
+                handleLayoutParams = params
+                lastHandleDebugTint = debugTint
+                view.fadeVisualAlphaTo(1f, HANDLE_FADE_IN_MS)
+                scheduleHandleIdleDim()
+            }.onFailure { err ->
+                ShizukuFreeformClient.appendClientLog(
+                    "MaskOverlay addView(HANDLE) failed: ${err.javaClass.simpleName}: ${err.message}"
+                )
+            }
+            return
+        }
+
+        if (lastHandleDebugTint != debugTint) {
+            existingView.setDebugTint(debugTint)
+            lastHandleDebugTint = debugTint
+        }
+        val dx = abs(existingParams.x - rect.left)
+        val dy = abs(existingParams.y - rect.top)
+        val changed =
+            existingParams.x != rect.left ||
+                existingParams.y != rect.top ||
+                existingParams.width != rect.width ||
+                existingParams.height != rect.height
+        if (changed) {
+            existingParams.x = rect.left
+            existingParams.y = rect.top
+            existingParams.width = rect.width
+            existingParams.height = rect.height
+            runCatching {
+                windowManager.updateViewLayout(existingView, existingParams)
+            }.onFailure {
+                ShizukuFreeformClient.appendClientLog(
+                    "MaskOverlay updateViewLayout(HANDLE) failed: ${it.message}"
+                )
+            }
+            val wasHidden = handleHiddenForOutsideTouch
+            handleHiddenForOutsideTouch = false
+            cancelHandleVisualTimers()
+            if (wasHidden || dx + dy > (HANDLE_REPOSITION_FADE_DP * density).roundToInt()) {
+                existingView.setVisualAlphaImmediate(0f)
+                existingView.fadeVisualAlphaTo(1f, HANDLE_REPOSITION_FADE_MS)
+                scheduleHandleIdleDim()
+            }
+        }
+    }
+
+    private fun removeHandleView() {
+        cancelHandleVisualTimers()
+        handleHiddenForOutsideTouch = false
+        val view = handleView
+        handleView = null
+        handleLayoutParams = null
+        lastHandleDebugTint = false
+        if (view != null) {
+            view.cancelAnimations()
+            view.resetDragVisual()
+            runCatching {
+                windowManager.removeViewImmediate(view)
+            }.onFailure {
+                runCatching { windowManager.removeView(view) }
+            }
+        }
+    }
+
     private fun removeSlot(slot: Slot) {
         val view = views.remove(slot)
         layoutParams.remove(slot)
@@ -458,6 +620,7 @@ class MaskOverlayManager(
         lastPlanImeClipped = false
         doubleTapGate.reset()
         if (views.isEmpty() &&
+            handleView == null &&
             activeTaskId == -1 &&
             _pauseReason.value == pauseReason &&
             _overlayStatus.value == reason
@@ -465,6 +628,7 @@ class MaskOverlayManager(
             return
         }
         activeTaskId = -1
+        removeHandleView()
         for (slot in Slot.entries) {
             removeSlot(slot)
         }
@@ -493,15 +657,29 @@ class MaskOverlayManager(
     }
 
     private fun createOverlayParams(slot: Slot, rect: PixelRect): WindowManager.LayoutParams {
+        return createOverlayParams("FlymeCloseMask_${slot.name}", rect)
+    }
+
+    private fun createOverlayParams(
+        windowTitle: String,
+        rect: PixelRect,
+        watchOutsideTouch: Boolean = false
+    ): WindowManager.LayoutParams {
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        val flags = if (watchOutsideTouch) {
+            baseFlags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            baseFlags
+        }
         return WindowManager.LayoutParams(
             rect.width,
             rect.height,
             rect.left,
             rect.top,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            flags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -511,7 +689,7 @@ class MaskOverlayManager(
             isFitInsetsIgnoringVisibility = true
             windowAnimations = 0
             applyNoMoveAnimationFlag(this)
-            title = "FlymeCloseMask_${slot.name}"
+            title = windowTitle
         }
     }
 
@@ -592,6 +770,109 @@ class MaskOverlayManager(
         }
     }
 
+    private inner class BottomHandleTouchListener : View.OnTouchListener {
+        private val density = appContext.resources.displayMetrics.density
+        private val recognizer = BottomHandleGestureRecognizer(
+            touchSlopPx = touchSlop,
+            swipeTriggerDistancePx = maxOf(HANDLE_SWIPE_TRIGGER_DP * density, touchSlop * 2.0f),
+            quickFlickDistancePx = maxOf(HANDLE_QUICK_FLICK_DP * density, touchSlop * 1.4f)
+        )
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            val pillView = v as? BottomHandlePillView
+            if (postDismissShield.isShielding(SystemClock.uptimeMillis())) {
+                recognizer.onCancel()
+                pillView?.resetDragVisual()
+                return true
+            }
+            val canSwipeUp = handleSwipeUpAction != HandleBarAction.NONE
+            val canSwipeDown = handleSwipeDownAction != HandleBarAction.NONE
+            when (event.actionMasked) {
+                MotionEvent.ACTION_OUTSIDE -> {
+                    onHandleOutsideTouch()
+                    return false
+                }
+                MotionEvent.ACTION_DOWN -> {
+                    handleHiddenForOutsideTouch = false
+                    cancelHandleVisualTimers()
+                    recognizer.onDown(event.rawX, event.rawY, SystemClock.uptimeMillis())
+                    pillView?.fadeVisualAlphaTo(1f, HANDLE_ACTIVE_FADE_MS)
+                    pillView?.setDragVisual(pressed = true, dragOffsetYPx = 0f, armed = false)
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    recognizer.onPointerDown()
+                    pillView?.resetDragVisual()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val update = recognizer.onMove(
+                        rawX = event.rawX,
+                        rawY = event.rawY,
+                        canSwipeUp = canSwipeUp,
+                        canSwipeDown = canSwipeDown
+                    )
+                    pillView?.setDragVisual(
+                        pressed = true,
+                        dragOffsetYPx = update.rawDyPx * HANDLE_DRAG_DAMPING,
+                        armed = update.armedDirection != HandleSwipeDirection.NONE
+                    )
+                    if (update.newlyArmed) {
+                        performDismissHaptic(v)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    pillView?.resetDragVisual()
+                    val nowMs = SystemClock.uptimeMillis()
+                    val result = recognizer.onUp(
+                        rawX = event.rawX,
+                        rawY = event.rawY,
+                        timeMs = nowMs,
+                        activeTaskId = activeTaskId,
+                        canSwipeUp = canSwipeUp,
+                        canSwipeDown = canSwipeDown
+                    )
+                    if (result != null) {
+                        val action = if (result.direction == HandleSwipeDirection.DOWN) {
+                            handleSwipeDownAction
+                        } else {
+                            handleSwipeUpAction
+                        }
+                        if (action != HandleBarAction.NONE) {
+                            cooldownTracker.markClosed(result.taskId, nowMs)
+                            onHandleAction(result.taskId, action)
+                            performDismissHaptic(v)
+                            ShizukuFreeformClient.appendClientLog(
+                                "Handle(${result.direction}, ${result.elapsedMs}ms, dy=${result.dyPx}px) -> " +
+                                    "${action.prefValue} taskId=${result.taskId}"
+                            )
+                            if (action == HandleBarAction.EXPAND_FULLSCREEN) {
+                                hideAllInternal(
+                                    reason = appContext.getString(R.string.mask_status_expanding),
+                                    clearPendingCooldownState = true
+                                )
+                            } else {
+                                armDismissShield(result.taskId, nowMs)
+                            }
+                            return true
+                        }
+                    }
+                    scheduleHandleIdleDim()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    recognizer.onCancel()
+                    pillView?.resetDragVisual()
+                    scheduleHandleIdleDim()
+                    return true
+                }
+                else -> return true
+            }
+        }
+    }
+
     private fun performDismissHaptic(view: View) {
         if (!hapticFeedbackEnabled) return
         val vib = vibrator
@@ -615,6 +896,25 @@ class MaskOverlayManager(
         private const val COOLDOWN_RETRY_BUFFER_MS = 15L
         private const val OVERLAY_PERM_RECHECK_MS = 5000L
         private const val IME_SAFETY_BUFFER_DP = 10
+        private const val HANDLE_WINDOW_TITLE = "FlymeCloseMask_HANDLE"
+        private const val HANDLE_GAP_TOP_DP = 2
+        private const val HANDLE_TOUCH_WIDTH_DP = 104
+        private const val HANDLE_TOUCH_HEIGHT_DP = 24
+        private const val HANDLE_MIN_VISIBLE_FREEFORM_WIDTH_DP = 72
+        private const val HANDLE_MAX_GESTURE_RESERVE_DP = 14
+        private const val HANDLE_SWIPE_TRIGGER_DP = 24f
+        private const val HANDLE_QUICK_FLICK_DP = 16f
+        private const val HANDLE_DRAG_DAMPING = 0.14f
+        private const val HANDLE_REPOSITION_FADE_DP = 4f
+        private const val HANDLE_FADE_IN_MS = 140L
+        private const val HANDLE_REPOSITION_FADE_MS = 160L
+        private const val HANDLE_ACTIVE_FADE_MS = 70L
+        private const val HANDLE_OUTSIDE_HIDE_FADE_MS = 65L
+        private const val HANDLE_OUTSIDE_RESTORE_DELAY_MS = 1600L
+        private const val HANDLE_RESTORE_FADE_MS = 160L
+        private const val HANDLE_IDLE_DIM_DELAY_MS = 1600L
+        private const val HANDLE_IDLE_DIM_DURATION_MS = 180L
+        private const val HANDLE_IDLE_DIM_ALPHA = 0.38f
         private const val PRIVATE_FLAG_NO_MOVE_ANIMATION = 0x00000040
 
         @Volatile

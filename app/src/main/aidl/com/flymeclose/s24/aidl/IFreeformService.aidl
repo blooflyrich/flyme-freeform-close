@@ -13,6 +13,7 @@ interface IFreeformService {
     oneway void setFallbackPollIntervalMs(long intervalMs);
     oneway void setPollingPaused(boolean paused);
     oneway void setLogStreamingEnabled(boolean enabled);
+    oneway void notifyFreeformInteraction();
     List<String> getRecentLogs();
     String dumpDiagnostics();
 }

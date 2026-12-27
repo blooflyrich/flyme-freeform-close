@@ -1,9 +1,11 @@
 package com.flymeclose.s24.shizuku
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.IBinder
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -35,6 +37,7 @@ class FreeformProbeEngine {
         val baseActivityField: Field? = findField(cls, "baseActivity")
         val boundsField: Field? = findField(cls, "bounds")
         val configurationField: Field? = findField(cls, "configuration")
+        val tokenField: Field? = findField(cls, "token")
 
         private val displayIdIsPrimitiveInt = displayIdField?.type == Int::class.javaPrimitiveType
         private val visibleIsPrimitiveBool = visibleField?.type == Boolean::class.javaPrimitiveType
@@ -122,6 +125,18 @@ class FreeformProbeEngine {
 
     @Volatile
     private var cachedMinimizeTaskMethod: Method? = null
+
+    @Volatile
+    private var cachedTokenAsBinderMethod: Method? = null
+
+    @Volatile
+    private var cachedExitMultiWindowMethod: Method? = null
+
+    @Volatile
+    private var cachedStartActivityFromRecentsMethod: Method? = null
+
+    @Volatile
+    private var cachedSetLaunchWindowingModeMethod: Method? = null
 
     @Volatile
     private var cachedInDesktopWindowingMethod: Method? = null
@@ -300,8 +315,8 @@ class FreeformProbeEngine {
                     visible = isVisible,
                     visibleRequested = isVisibleRequested,
                     log = log
-                )?.let {
-                    freeformSnapshots.add(it)
+                )?.let { snap ->
+                    freeformSnapshots.add(snap)
                 }
                 continue
             }
@@ -580,7 +595,87 @@ class FreeformProbeEngine {
         return when (actionCode) {
             DISMISS_ACTION_MOVE_TO_BACK -> moveTaskToBack(taskId, log)
             DISMISS_ACTION_MINIMIZE_BUBBLE -> minimizeTaskToBubble(taskId, log)
+            DISMISS_ACTION_EXPAND_FULLSCREEN -> expandTaskToFullscreen(taskId, log)
             else -> closeTask(taskId, log)
+        }
+    }
+
+    private fun extractTokenBinder(wcToken: Any?): IBinder? {
+        if (wcToken == null) return null
+        if (wcToken is IBinder) return wcToken
+        return runCatching {
+            val method = cachedTokenAsBinderMethod ?: wcToken.javaClass.getMethod("asBinder").also {
+                cachedTokenAsBinderMethod = it
+            }
+            method.invoke(wcToken) as? IBinder
+        }.getOrNull()
+    }
+
+    private fun findTaskTokenBinderLive(taskId: Int, log: (String) -> Unit): IBinder? {
+        val atm = ensureInitialized(log) ?: return null
+        val (rawList, _) = fetchTaskObjects(atm, log)
+        for (idx in rawList.indices) {
+            val item = rawList[idx] ?: continue
+            val fields = getTaskFieldCache(item.javaClass)
+            if (fields.readTaskId(item) == taskId) {
+                val tokenObj = runCatching { fields.tokenField?.get(item) }.getOrNull()
+                return extractTokenBinder(tokenObj)
+            }
+        }
+        return null
+    }
+
+    fun expandTaskToFullscreen(taskId: Int, log: (String) -> Unit): Boolean {
+        if (taskId <= 0) return false
+        val tokenBinder = findTaskTokenBinderLive(taskId, log)
+        if (tokenBinder != null) {
+            val binder = getMultiTaskingBinder(log)
+            if (binder != null) {
+                val primaryOk = runCatching {
+                    val method = cachedExitMultiWindowMethod ?: binder.javaClass.methods.firstOrNull {
+                        it.name == "exitMultiWindow" &&
+                            it.parameterCount == 2 &&
+                            it.parameterTypes[0] == IBinder::class.java &&
+                            it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+                    }?.also { cachedExitMultiWindowMethod = it }
+                        ?: throw NoSuchMethodException("IMultiTaskingBinder.exitMultiWindow(IBinder, boolean)")
+                    val exited = (method.invoke(binder, tokenBinder, true) as? Boolean) ?: false
+                    log("IMultiTaskingBinder.exitMultiWindow(taskId=$taskId, true) -> $exited")
+                    exited
+                }.getOrElse {
+                    val cause = it.cause ?: it
+                    log("IMultiTaskingBinder.exitMultiWindow($taskId) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+                    false
+                }
+                if (primaryOk) return true
+            }
+        } else {
+            log("expandTaskToFullscreen($taskId): WindowContainerToken not found, trying recents fallback")
+        }
+
+        // Fallback: relaunch existing task from recents with WINDOWING_MODE_FULLSCREEN.
+        val atm = ensureInitialized(log) ?: return false
+        return runCatching {
+            val opts = ActivityOptions.makeBasic()
+            val setModeMethod = cachedSetLaunchWindowingModeMethod
+                ?: ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                    .also { cachedSetLaunchWindowingModeMethod = it }
+            setModeMethod.invoke(opts, WINDOWING_MODE_FULLSCREEN)
+            val bundle = opts.toBundle()
+            val startMethod = cachedStartActivityFromRecentsMethod ?: atm.javaClass.methods.firstOrNull {
+                it.name == "startActivityFromRecents" &&
+                    it.parameterCount == 2 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    it.parameterTypes[1] == Bundle::class.java
+            }?.also { cachedStartActivityFromRecentsMethod = it }
+                ?: throw NoSuchMethodException("IActivityTaskManager.startActivityFromRecents(int, Bundle)")
+            val result = (startMethod.invoke(atm, taskId, bundle) as? Int) ?: -1
+            log("IActivityTaskManager.startActivityFromRecents($taskId, fullscreen) -> $result")
+            result >= 0
+        }.getOrElse {
+            val cause = it.cause ?: it
+            log("expandTaskToFullscreen fallback($taskId) failed: ${cause.javaClass.simpleName}: ${cause.message}")
+            false
         }
     }
 
@@ -742,8 +837,9 @@ class FreeformProbeEngine {
     companion object {
         private const val WINDOWING_MODE_FULLSCREEN = 1
         private const val WINDOWING_MODE_MULTI_WINDOW = 6
-        private const val DISMISS_ACTION_MOVE_TO_BACK = 1
-        private const val DISMISS_ACTION_MINIMIZE_BUBBLE = 2
+        internal const val DISMISS_ACTION_MOVE_TO_BACK = 1
+        internal const val DISMISS_ACTION_MINIMIZE_BUBBLE = 2
+        internal const val DISMISS_ACTION_EXPAND_FULLSCREEN = 3
         private const val LAUNCHER_SAMSUNG_PKG = "com.sec.android.app.launcher"
         private const val LAUNCHER_AOSP_PKG = "com.android.launcher"
         private val EMPTY_INT_ARRAY = IntArray(0)

@@ -21,6 +21,22 @@ enum class DismissAction(val code: Int, val prefValue: String) {
     }
 }
 
+enum class HandleBarAction(val code: Int, val prefValue: String) {
+    NONE(-1, "none"),
+    REMOVE_TASK(0, "remove_task"),
+    MOVE_TO_BACK(1, "move_to_back"),
+    MINIMIZE_BUBBLE(2, "minimize_bubble"),
+    EXPAND_FULLSCREEN(3, "expand_fullscreen");
+
+    companion object {
+        fun fromCode(code: Int, default: HandleBarAction = NONE): HandleBarAction =
+            entries.firstOrNull { it.code == code } ?: default
+
+        fun fromPrefValue(value: String?, default: HandleBarAction = NONE): HandleBarAction =
+            entries.firstOrNull { it.prefValue == value } ?: default
+    }
+}
+
 data class OverlaySettings(
     val freeformMarginDp: Int = DEFAULT_FREEFORM_MARGIN_DP,
     val edgeGestureMarginDp: Int = DEFAULT_EDGE_GESTURE_MARGIN_DP,
@@ -34,6 +50,9 @@ data class OverlaySettings(
     val dismissAction: DismissAction = DismissAction.REMOVE_TASK,
     val hapticFeedbackEnabled: Boolean = false,
     val doubleTapToClose: Boolean = false,
+    val bottomHandleEnabled: Boolean = false,
+    val handleSwipeDownAction: HandleBarAction = HandleBarAction.EXPAND_FULLSCREEN,
+    val handleSwipeUpAction: HandleBarAction = HandleBarAction.MINIMIZE_BUBBLE,
     val autoCheckUpdates: Boolean = true,
     val updateChannel: UpdateChannel = UpdateChannel.GITHUB_DIRECT,
     val customUpdateMirror: String = "",
@@ -61,6 +80,9 @@ object OverlaySettingsRepository {
     private const val KEY_DISMISS_ACTION = "dismiss_action"
     private const val KEY_HAPTIC_FEEDBACK_ENABLED = "haptic_feedback_enabled"
     private const val KEY_DOUBLE_TAP_TO_CLOSE = "double_tap_to_close"
+    private const val KEY_BOTTOM_HANDLE_ENABLED = "bottom_handle_enabled"
+    private const val KEY_HANDLE_SWIPE_DOWN_ACTION = "handle_swipe_down_action"
+    private const val KEY_HANDLE_SWIPE_UP_ACTION = "handle_swipe_up_action"
     private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
     private const val KEY_UPDATE_CHANNEL = "update_channel"
     private const val KEY_CUSTOM_UPDATE_MIRROR = "custom_update_mirror"
@@ -102,6 +124,15 @@ object OverlaySettingsRepository {
                 dismissAction = DismissAction.fromPrefValue(sp.getString(KEY_DISMISS_ACTION, null)),
                 hapticFeedbackEnabled = sp.getBoolean(KEY_HAPTIC_FEEDBACK_ENABLED, false),
                 doubleTapToClose = sp.getBoolean(KEY_DOUBLE_TAP_TO_CLOSE, false),
+                bottomHandleEnabled = sp.getBoolean(KEY_BOTTOM_HANDLE_ENABLED, false),
+                handleSwipeDownAction = HandleBarAction.fromPrefValue(
+                    sp.getString(KEY_HANDLE_SWIPE_DOWN_ACTION, null),
+                    default = HandleBarAction.EXPAND_FULLSCREEN
+                ),
+                handleSwipeUpAction = HandleBarAction.fromPrefValue(
+                    sp.getString(KEY_HANDLE_SWIPE_UP_ACTION, null),
+                    default = HandleBarAction.MINIMIZE_BUBBLE
+                ),
                 autoCheckUpdates = sp.getBoolean(KEY_AUTO_CHECK_UPDATES, true),
                 updateChannel = UpdateChannel.fromPrefValue(sp.getString(KEY_UPDATE_CHANNEL, null)),
                 customUpdateMirror = sp.getString(KEY_CUSTOM_UPDATE_MIRROR, "")?.trim().orEmpty(),
@@ -262,6 +293,33 @@ object OverlaySettingsRepository {
             if (current.doubleTapToClose == enabled) return
             _settings.value = current.copy(doubleTapToClose = enabled)
             prefs?.edit()?.putBoolean(KEY_DOUBLE_TAP_TO_CLOSE, enabled)?.apply()
+        }
+    }
+
+    fun setBottomHandleEnabled(enabled: Boolean) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.bottomHandleEnabled == enabled) return
+            _settings.value = current.copy(bottomHandleEnabled = enabled)
+            prefs?.edit()?.putBoolean(KEY_BOTTOM_HANDLE_ENABLED, enabled)?.apply()
+        }
+    }
+
+    fun setHandleSwipeDownAction(action: HandleBarAction) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.handleSwipeDownAction == action) return
+            _settings.value = current.copy(handleSwipeDownAction = action)
+            prefs?.edit()?.putString(KEY_HANDLE_SWIPE_DOWN_ACTION, action.prefValue)?.apply()
+        }
+    }
+
+    fun setHandleSwipeUpAction(action: HandleBarAction) {
+        synchronized(this) {
+            val current = _settings.value
+            if (current.handleSwipeUpAction == action) return
+            _settings.value = current.copy(handleSwipeUpAction = action)
+            prefs?.edit()?.putString(KEY_HANDLE_SWIPE_UP_ACTION, action.prefValue)?.apply()
         }
     }
 

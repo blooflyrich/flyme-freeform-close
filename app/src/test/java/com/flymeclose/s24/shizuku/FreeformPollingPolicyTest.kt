@@ -96,6 +96,55 @@ class FreeformPollingPolicyTest {
             )
         )
 
+        // Interaction wake burst speeds up normal in-screen freeform polling to 140ms
+        assertEquals(
+            140L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = false,
+                isEdgeDocked = false,
+                unchangedDurationMs = 5000L,
+                interactionWakeActive = true
+            )
+        )
+
+        // Higher-priority states supersede interactionWakeActive
+        assertEquals(
+            0L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = false,
+                listenerRegistered = true,
+                imeVisible = false,
+                isEdgeDocked = false,
+                unchangedDurationMs = 0L,
+                interactionWakeActive = true
+            )
+        )
+        assertEquals(
+            75L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = true,
+                isEdgeDocked = false,
+                unchangedDurationMs = 100L,
+                interactionWakeActive = true
+            )
+        )
+        assertEquals(
+            1300L,
+            FreeformUserService.computeNextPollIntervalMs(
+                hasFreeform = true,
+                listenerRegistered = true,
+                imeVisible = false,
+                isEdgeDocked = true,
+                unchangedDurationMs = 0L,
+                edgeDockWakeActive = false,
+                interactionWakeActive = true
+            )
+        )
+
         // IME visible 3-tier backoff: 0..11_999ms -> 75ms, 12_000..29_999ms -> 120ms, >=30_000ms -> 220ms
         assertEquals(
             75L,
@@ -528,6 +577,34 @@ class FreeformPollingPolicyTest {
                 wasImeVisible = false,
                 lastImeSeenTaskId = -1,
                 elapsedSinceLastImeVisibleNs = Long.MAX_VALUE
+            )
+        )
+    }
+
+    @Test
+    fun capsConsecutiveStaticInteractionWakeBurstsUntilQuietReset() {
+        assertTrue(
+            FreeformUserService.shouldArmInteractionWake(
+                consecutiveStaticBursts = 0,
+                elapsedSinceLastHintNs = Long.MAX_VALUE
+            )
+        )
+        assertTrue(
+            FreeformUserService.shouldArmInteractionWake(
+                consecutiveStaticBursts = FreeformUserService.INTERACTION_MAX_STATIC_BURSTS - 1,
+                elapsedSinceLastHintNs = 1_000_000_000L
+            )
+        )
+        assertFalse(
+            FreeformUserService.shouldArmInteractionWake(
+                consecutiveStaticBursts = FreeformUserService.INTERACTION_MAX_STATIC_BURSTS,
+                elapsedSinceLastHintNs = FreeformUserService.INTERACTION_STATIC_STREAK_RESET_NS - 1L
+            )
+        )
+        assertTrue(
+            FreeformUserService.shouldArmInteractionWake(
+                consecutiveStaticBursts = FreeformUserService.INTERACTION_MAX_STATIC_BURSTS,
+                elapsedSinceLastHintNs = FreeformUserService.INTERACTION_STATIC_STREAK_RESET_NS
             )
         )
     }

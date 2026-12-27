@@ -111,5 +111,22 @@
             android:lineSpacingExtra="2dp"
             android:text="@string/faq_q6_body"
             android:textAppearance="?attr/textAppearanceBodySmall" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/faq_q7_title"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:alpha="0.85"
+            android:lineSpacingExtra="2dp"
+            android:text="@string/faq_q7_body"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

@@ -22,6 +22,7 @@ import com.flymeclose.s24.BuildConfig
 import com.flymeclose.s24.R
 import com.flymeclose.s24.aidl.FreeformWindowInfo
 import com.flymeclose.s24.data.DismissAction
+import com.flymeclose.s24.data.HandleBarAction
 import com.flymeclose.s24.data.OverlaySettings
 import com.flymeclose.s24.data.OverlaySettingsRepository
 import com.flymeclose.s24.databinding.ActivityMainBinding
@@ -50,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var updatingServiceSwitch = false
     private var updatingDoubleTapSwitch = false
     private var updatingHapticSwitch = false
+    private var updatingBottomHandleSwitch = false
     private var updatingMultiFreeformSwitch = false
     private var updatingAutoStartSwitch = false
     private var updatingDebugSwitch = false
@@ -167,6 +169,14 @@ class MainActivity : AppCompatActivity() {
             showDismissActionDialog()
         }
 
+        binding.btnSelectHandleSwipeDown.setOnClickListener {
+            showHandleActionDialog(isSwipeDown = true)
+        }
+
+        binding.btnSelectHandleSwipeUp.setOnClickListener {
+            showHandleActionDialog(isSwipeDown = false)
+        }
+
         binding.btnBindService.setOnClickListener {
             when (ShizukuFreeformClient.connectionState.value) {
                 ServiceConnectionState.SHIZUKU_NOT_RUNNING -> {
@@ -236,6 +246,11 @@ class MainActivity : AppCompatActivity() {
         binding.switchHapticFeedback.setOnCheckedChangeListener { _, isChecked ->
             if (updatingHapticSwitch) return@setOnCheckedChangeListener
             OverlaySettingsRepository.setHapticFeedbackEnabled(isChecked)
+        }
+
+        binding.switchBottomHandle.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingBottomHandleSwitch) return@setOnCheckedChangeListener
+            OverlaySettingsRepository.setBottomHandleEnabled(isChecked)
         }
 
         binding.switchPauseMultiFreeform.setOnCheckedChangeListener { _, isChecked ->
@@ -415,6 +430,57 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showHandleActionDialog(isSwipeDown: Boolean) {
+        val actions = arrayOf(
+            HandleBarAction.EXPAND_FULLSCREEN,
+            HandleBarAction.MINIMIZE_BUBBLE,
+            HandleBarAction.REMOVE_TASK,
+            HandleBarAction.MOVE_TO_BACK,
+            HandleBarAction.NONE
+        )
+        val labels = arrayOf(
+            "${getString(R.string.handle_action_expand_title)}\n${getString(R.string.handle_action_expand_desc)}",
+            "${getString(R.string.handle_action_minimize_title)}\n${getString(R.string.handle_action_minimize_desc)}",
+            "${getString(R.string.handle_action_remove_title)}\n${getString(R.string.handle_action_remove_desc)}",
+            "${getString(R.string.handle_action_back_title)}\n${getString(R.string.handle_action_back_desc)}",
+            "${getString(R.string.handle_action_none_title)}\n${getString(R.string.handle_action_none_desc)}"
+        )
+        val current = if (isSwipeDown) {
+            OverlaySettingsRepository.settings.value.handleSwipeDownAction
+        } else {
+            OverlaySettingsRepository.settings.value.handleSwipeUpAction
+        }
+        val checkedIndex = actions.indexOf(current).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(
+                if (isSwipeDown) {
+                    R.string.handle_action_dialog_down_title
+                } else {
+                    R.string.handle_action_dialog_up_title
+                }
+            )
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                if (isSwipeDown) {
+                    OverlaySettingsRepository.setHandleSwipeDownAction(actions[which])
+                } else {
+                    OverlaySettingsRepository.setHandleSwipeUpAction(actions[which])
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun formatHandleActionTitle(action: HandleBarAction): String {
+        return when (action) {
+            HandleBarAction.EXPAND_FULLSCREEN -> getString(R.string.handle_action_expand_title)
+            HandleBarAction.MINIMIZE_BUBBLE -> getString(R.string.handle_action_minimize_title)
+            HandleBarAction.REMOVE_TASK -> getString(R.string.handle_action_remove_title)
+            HandleBarAction.MOVE_TO_BACK -> getString(R.string.handle_action_back_title)
+            HandleBarAction.NONE -> getString(R.string.handle_action_none_title)
+        }
+    }
+
     private fun observeClientFlows() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -479,6 +545,14 @@ class MainActivity : AppCompatActivity() {
         updatingHapticSwitch = true
         binding.switchHapticFeedback.isChecked = settings.hapticFeedbackEnabled
         updatingHapticSwitch = false
+
+        updatingBottomHandleSwitch = true
+        binding.switchBottomHandle.isChecked = settings.bottomHandleEnabled
+        updatingBottomHandleSwitch = false
+        binding.layoutBottomHandleActions.visibility =
+            if (settings.bottomHandleEnabled) View.VISIBLE else View.GONE
+        binding.tvHandleSwipeDownSummary.text = formatHandleActionTitle(settings.handleSwipeDownAction)
+        binding.tvHandleSwipeUpSummary.text = formatHandleActionTitle(settings.handleSwipeUpAction)
 
         updatingMultiFreeformSwitch = true
         binding.switchPauseMultiFreeform.isChecked = settings.pauseOnMultiFreeform

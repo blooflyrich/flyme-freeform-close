@@ -67,6 +67,22 @@
     <string name="setting_double_tap_desc">开启后需在小窗外部快速连续轻点两下才触发关闭/收起，防止单次误触。</string>
     <string name="setting_haptic_title">外点触发轻震反馈</string>
     <string name="setting_haptic_desc">点击外部成功触发关闭或收起时播放一次轻触震动。</string>
+    <string name="setting_bottom_handle_title">小窗底部小白条（魅族手势）</string>
+    <string name="setting_bottom_handle_desc">在小窗底边下方显示轻量小白条，支持单手下滑全屏、上滑收起/关闭。贴底、超出屏幕或弹出键盘时自动隐藏。</string>
+    <string name="setting_handle_swipe_down_title">小白条下滑动作</string>
+    <string name="setting_handle_swipe_up_title">小白条上滑动作</string>
+    <string name="handle_action_dialog_down_title">选择小白条下滑动作</string>
+    <string name="handle_action_dialog_up_title">选择小白条上滑动作</string>
+    <string name="handle_action_expand_title">切换为全屏</string>
+    <string name="handle_action_expand_desc">调用三星原生过渡动画将当前小窗放大至全屏。</string>
+    <string name="handle_action_minimize_title">收起为悬浮图标</string>
+    <string name="handle_action_minimize_desc">折叠为三星原生贴边/悬浮气泡图标，需要时可随时点开。</string>
+    <string name="handle_action_remove_title">彻底关闭小窗</string>
+    <string name="handle_action_remove_desc">直接关闭并移除小窗任务。</string>
+    <string name="handle_action_back_title">退至后台</string>
+    <string name="handle_action_back_desc">将小窗压回当前页面后方，保留任务现场。</string>
+    <string name="handle_action_none_title">无动作</string>
+    <string name="handle_action_none_desc">禁用该方向的滑动手势。</string>
     <string name="setting_multi_freeform_title">多小窗共存时自动暂停拦截</string>
     <string name="setting_multi_freeform_desc">屏内同时存在 2 个及以上可见小窗时自动撤罩，防止点第二个小窗误关顶层窗口</string>
     <string name="setting_auto_start_title">Shizuku 就绪后自动恢复守护</string>
@@ -153,6 +169,8 @@
     <string name="faq_q5_body">小窗贴边收起时自动暂停；弹出停靠软键盘时自动收缩底边遮罩，悬浮键盘时自动整组隐藏；屏内同时存在 2 个及以上可见小窗时默认自动暂停拦截以防误关顶层小窗。</string>
     <string name="faq_q6_title">6. 三星 DeX 模式或外接显示器支持吗？</string>
     <string name="faq_q6_body">当前小窗探测与四边遮罩刻意限定在手机内置主屏（Display #0）。在三星 DeX / 外接屏桌面模式下所有窗口均为自由窗口模式，隔离非主屏可防止使用 DeX 时误触发主屏遮罩关闭。</string>
+    <string name="faq_q7_title">7. 可选的「小窗底部小白条」如何使用与避让？</string>
+    <string name="faq_q7_body">开启后会在小窗底边正下方外侧显示一条黑白双对比度胶囊小白条（默认下滑调用三星原生动画切换全屏，上滑收起为悬浮图标，均可自定义）。当小窗贴近屏幕底部/导航栏、底边超出屏幕外或弹出软键盘时，小白条会自动隐藏，避免遮挡输入区域或抢占回桌面手势；移动和缩放小窗仍建议继续使用三星原生顶部把手与边角以保持 120Hz 丝滑跟手。</string>
 
     <!-- 通知栏与守护状态摘要 -->
     <string name="guard_summary_screen_paused">息屏/锁屏已暂停</string>
@@ -186,6 +204,7 @@
     <string name="mask_status_active_ime_clipped">已激活 (%1$d 条 · 键盘避让中)</string>
     <string name="mask_status_active">已激活 (%1$d 条 · taskId=%2$d)</string>
     <string name="mask_status_dismissing">已移除 (外点操作执行中)</string>
+    <string name="mask_status_expanding">已移除 (正在切换全屏)</string>
     <string name="mask_status_screen_off">息屏已暂停 (零占用)</string>
     <string name="mask_status_locked">锁屏已暂停 (待解锁恢复)</string>
     <string name="mask_status_rotating">屏幕方向切换中...</string>
