@@ -2,6 +2,7 @@ package com.flymeclose.s24.shizuku
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -313,6 +314,185 @@ class ImeDumpParserTest {
                     imeRequestedVisible = null
                 )
             )
+        )
+    }
+
+    @Test
+    fun parsesTouchableRegionFromRealS24UCyImeStep2DumpIgnoringGivenInsets() {
+        val step2Dump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mDisplayId=0 mOwnerUid=10441 package=com.cyletix.cyime
+              mViewVisibility=0x0 mHaveFrame=true
+              mBaseLayer=131000
+              mGivenContentInsets=[0,1900][0,0] mGivenVisibleInsets=[0,1900][0,0]
+              mTouchableInsets=3 mGivenInsetsPending=false
+              touchable region=SkRegion((0,2029,1440,3075))
+              mHasSurface=true isReadyForDisplay()=true
+              Frames: parent=[0,129][1440,3120] display=[0,129][1440,3120] frame=[0,129][1440,3120] last=[0,129][1440,3120]
+              isOnScreen=true
+              isVisible=true
+        """.trimIndent()
+
+        val touchState = ImeDumpParser.parseWindowDumpForImeTouchableState(step2Dump)
+        assertEquals(PixelRect(0, 2029, 1440, 3075), touchState.bounds)
+        assertFalse(touchState.isTransient)
+        assertEquals(
+            PixelRect(0, 2029, 1440, 3075),
+            ImeDumpParser.parseWindowDumpForImeTouchableBounds(step2Dump)
+        )
+
+        // Existing parseWindowDumpForImeBounds semantics remain unchanged (bottom=3120 from insets)
+        val parsed = ImeDumpParser.parseWindowDumpForImeBounds(step2Dump)
+        assertTrue(parsed.visible)
+        assertEquals(0, parsed.left)
+        assertEquals(2029, parsed.top)
+        assertEquals(1440, parsed.right)
+        assertEquals(3120, parsed.bottom)
+        assertEquals(1091, parsed.height)
+    }
+
+    @Test
+    fun touchableRegionFallsBackOnPendingMultiRectMissingOrEmpty() {
+        val pendingDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mGivenContentInsets=[0,1900][0,0] mGivenVisibleInsets=[0,1900][0,0]
+              mTouchableInsets=3 mGivenInsetsPending=true
+              touchable region=SkRegion((0,2029,1440,3075))
+              mHasSurface=true
+              isVisible=true
+        """.trimIndent()
+        val pendingState = ImeDumpParser.parseWindowDumpForImeTouchableState(pendingDump)
+        assertNull(pendingState.bounds)
+        assertTrue(pendingState.isTransient)
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(pendingDump))
+
+        val multiRectDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,1900,420,2029)(0,2029,1440,3075))
+              mHasSurface=true
+              isVisible=true
+        """.trimIndent()
+        val multiState = ImeDumpParser.parseWindowDumpForImeTouchableState(multiRectDump)
+        assertNull(multiState.bounds)
+        assertFalse(multiState.isTransient)
+
+        val multiRectSpacedDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,1900,420,2029) (0,2029,1440,3075))
+              mHasSurface=true
+              isVisible=true
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(multiRectSpacedDump))
+
+        val missingDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mGivenContentInsets=[0,1900][0,0] mGivenVisibleInsets=[0,1900][0,0]
+              mGivenInsetsPending=false
+              mHasSurface=true
+              isVisible=true
+        """.trimIndent()
+        val missingState = ImeDumpParser.parseWindowDumpForImeTouchableState(missingDump)
+        assertNull(missingState.bounds)
+        assertFalse(missingState.isTransient)
+
+        val emptyRegionDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mGivenInsetsPending=false
+              touchable region=SkRegion()
+              mHasSurface=true
+              isVisible=true
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(emptyRegionDump))
+    }
+
+    @Test
+    fun touchableRegionEnforcesVisibilitySurfaceRectGuardsAndSkipsHiddenImeWindow() {
+        val isVisibleFalseDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mViewVisibility=0x0 mHasSurface=true isOnScreen=true isVisible=false
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,2029,1440,3075))
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(isVisibleFalseDump))
+
+        val onlyViewVisibilityZeroDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mViewVisibility=0x0 mHasSurface=true isOnScreen=true
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,2029,1440,3075))
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(onlyViewVisibilityZeroDump))
+
+        val noSurfaceDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mHasSurface=false isVisible=true
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,2029,1440,3075))
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(noSurfaceDump))
+
+        val degenerateRectDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mHasSurface=true isVisible=true
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,2029,1440,2029))
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(degenerateRectDump))
+
+        val negativeRectDump = """
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mHasSurface=true isVisible=true
+              mGivenInsetsPending=false
+              touchable region=SkRegion((-10,2029,1440,3075))
+        """.trimIndent()
+        assertNull(ImeDumpParser.parseWindowDumpForImeTouchableBounds(negativeRectDump))
+
+        val hiddenThenVisibleDump = """
+            Window #31 Window{1111111 u0 InputMethod}:
+              mHasSurface=false isVisible=false
+              mGivenInsetsPending=true
+              touchable region=SkRegion((0,2000,1440,3100))
+            Window #32 Window{29c7a72 u0 InputMethod}:
+              mHasSurface=true isVisible=true
+              mGivenInsetsPending=false
+              touchable region=SkRegion((0,2029,1440,3075))
+        """.trimIndent()
+        assertEquals(
+            PixelRect(0, 2029, 1440, 3075),
+            ImeDumpParser.parseWindowDumpForImeTouchableBounds(hiddenThenVisibleDump)
+        )
+    }
+
+    @Test
+    fun extractImeWindowBlockStopsAtWindowManagerExtensionWhileDrainingStream() {
+        val rawLines = listOf(
+            "WINDOW MANAGER WINDOWS (dumpsys window windows)",
+            "  Window #0 Window{29c7a72 u0 InputMethod}:",
+            "    mGivenContentInsets=[0,1900][0,0] mGivenVisibleInsets=[0,1900][0,0]",
+            "    mTouchableInsets=3 mGivenInsetsPending=false",
+            "    touchable region=SkRegion((0,2029,1440,3075))",
+            "    mHasSurface=true isReadyForDisplay()=true",
+            "    Frames: frame=[0,129][1440,3120]",
+            "    isVisible=true",
+            "WINDOW MANAGER EXTENSION (dumpsys window extension)",
+            "  extension line 1",
+            "  extension line 2"
+        )
+        var consumedCount = 0
+        val tracked = rawLines.asSequence().map { line ->
+            consumedCount++
+            line
+        }
+
+        val extracted = ImeDumpParser.extractImeWindowBlock(tracked)
+        assertEquals(rawLines.size, consumedCount)
+        assertFalse(extracted.contains("WINDOW MANAGER EXTENSION"))
+        assertFalse(extracted.contains("extension line 1"))
+        assertEquals(
+            PixelRect(0, 2029, 1440, 3075),
+            ImeDumpParser.parseWindowDumpForImeTouchableBounds(extracted)
         )
     }
 }

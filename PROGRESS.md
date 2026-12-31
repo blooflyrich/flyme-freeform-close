@@ -3,11 +3,11 @@
 ## 1. 当前项目快照（实时状态）
 
 - **项目名称**：`Flyme小窗外点关闭 (S24U)`（包名 `com.flymeclose.s24`）
-- **Git 分支与版本**：`main`（`v1.7.0` 已提交并推送 Tag `v1.7.0` 触发 GitHub Actions Release）
-- **当前版本**：`v1.7.0`（`versionCode = 16`，`versionName = "1.7.0"`）
-- **更新时间**：`2026-12-27`
-- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,736,009` 字节 / 约 `2.61 MB`，正式 Release 签名）
-- **验证状态**：17 个单测套件共 76 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；`C:\Users\lanxi\.gradle` 不存在；**S24 Ultra（`SM-S9280` / Android 16）已通过 `adb install -r` 覆盖升级至优化版 `v1.7.0 (versionCode=16)`，单实例运行零崩溃，拖动淡隐、松手跟随、按需 `token` 下滑全屏、上滑收起悬浮气泡与外点关闭全部验证通过**。
+- **Git 分支与版本**：`main`（`v1.7.1` 已提交并推送 Tag `v1.7.1` 触发 GitHub Actions Release）
+- **当前版本**：`v1.7.1`（`versionCode = 17`，`versionName = "1.7.1"`）
+- **更新时间**：`2026-12-31`
+- **构建产物**：`app/build/outputs/apk/release/app-release.apk`（`2,741,389` 字节 / 约 `2.61 MB`，正式 Release 签名）
+- **验证状态**：17 个单测套件共 86 项单元测试全绿通过（0 failures、0 errors、0 skipped），`:app:lintDebug` 与 `:app:lintRelease` 均 0 错误；**S24 Ultra（`SM-S9280` / Android 16 / `CyIME`）实机验收通过（`FlymeCloseMask_LEFT/RIGHT` 覆盖至 `2021 = 2029 - 2dp`，`FlymeCloseMask_BOTTOM` 原地复用 `id=408117` 补齐 `[15, 3075][1425, 3120]`，收起后 `HANDLE` 正确恢复在 `BOTTOM` 之上，零崩溃零闪帧）**。
 
 ---
 
@@ -27,11 +27,40 @@
 | `v1.6.0` | `3d9f911`（已提交，Tag `v1.6.0`） | 应用内检查更新、可选下载渠道（GitHub 直连 / 自定义 HTTPS 镜像 / 浏览器打开）、SHA-256 与包名校验以及 `FileProvider` 系统安装器自更新闭环。 |
 | `v1.6.1` | `aad6a9b`（已提交，Tag `v1.6.1`） | 小窗开窗/外点关闭延迟优化（快路径 IME 探测、先派发关闭再撤罩、禁用遮罩过渡动画、冷却期满自动补挂）、`README` Releases 传送门与功能演示 GIF、以及正式 Release 固定签名全面启用（本机 + GitHub Actions）。 |
 | `v1.6.2` | `aa2fcb9`（已提交，Tag `v1.6.2`） | **输入法收起穿透根治、关闭动画连点护盾、关闭后僵尸 IME 自愈与孤儿探针清理**：回退 Android 16 悬浮窗误报 `false` 的 `WindowInsets.isVisible(ime())` 乐观恢复；改用三段式 IME 退避轮询（`75ms / 120ms / 220ms`，`IME_FULL_REFRESH_MODULO = 8`）+ 收起双阶段复检（`60ms`/`220ms`）；保留 `View.GONE` 热槽位与 `BOTTOM` 优先恢复；新增 `PostDismissShieldTracker`（`220ms`）吸收关闭动画期间补点穿透；新增关闭后僵尸 IME 检测与服务端直调收起自愈（修复 FV 悬浮球返回失效与三星侧边栏消失）；保留 `ProbeProcessGuard` 启动清理孤儿 `:freeform_probe` 与 0 回调 `15s` 自退守护；同步更新 `README.md` 引导；66 项单测与 Lint 全绿并经 S24U 实机验收。 |
-| `v1.7.0` | 已提交（Tag `v1.7.0`） | **可选「小窗底部小白条（魅族手势）」**：默认关闭，开启后在小窗底边外侧正下方挂载第 5 独立窄胶囊悬浮窗 `FlymeCloseMask_HANDLE`（黑白双对比度 + 阻尼跟手拉长 + 轻震反馈），默认**下滑调用三星原生 `IMultiTaskingBinder.exitMultiWindow(tokenBinder, true)` 切换全屏**、**上滑收起为悬浮图标**（两方向均支持自定义为全屏/悬浮图标/关闭/退后台/无动作）；贴近底边/导航栏/手势区、超出屏幕外、软键盘弹出、贴边、白名单、多小窗及受保护页面时自动隐藏；75 项单测与 Lint 全绿并经 S24U 实机验收。 |
+| `v1.7.0` | `3d4b191`（已提交，Tag `v1.7.0`） | **可选「小窗底部小白条（魅族手势）」**：默认关闭，开启后在小窗底边外侧正下方挂载第 5 独立窄胶囊悬浮窗 `FlymeCloseMask_HANDLE`（黑白双对比度 + 阻尼跟手拉长 + 轻震反馈），默认**下滑调用三星原生 `IMultiTaskingBinder.exitMultiWindow(tokenBinder, true)` 切换全屏**、**上滑收起为悬浮图标**（两方向均支持自定义为全屏/悬浮图标/关闭/退后台/无动作）；贴近底边/导航栏/手势区、超出屏幕外、软键盘弹出、贴边、白名单、多小窗及受保护页面时自动隐藏；76 项单测与 Lint 全绿并经 S24U 实机验收。 |
+| `v1.7.1` | 已提交（Tag `v1.7.1`） | **软键盘弹出两处点击穿透几何缺口修复 + 探测性能优化**：保持 `WindowDisplay.imeInsets` 作为键盘可见性权威来源，独立解析单矩形 `touchable region`（不受 `mGivenVisibleInsets` 短路）并全链路透传 `imeTouchableBounds`；顶沿安全缓冲从 `10dp` 收紧至 `2dp`（异常/缺失自动回退 `10dp`），零新增悬浮窗复用 `Slot.BOTTOM` 原地补齐底部留空带（CyIME `[15, 3075][1425, 3120]`）；`ImeProbe` 改用 `dumpsys window InputMethod`（体积降 5.3x，带自动回退）+ `5000ms` 稳态缓存 TTL + `extractImeWindowBlock` 零 `trimStart()` 分配；86 项单测、`lintDebug`、`lintRelease` 全绿并经 S24U 实机验收。 |
 
 ---
 
-## 3. `v1.7.0` 已完成改动清单
+## 3. `v1.7.1` 已完成改动清单
+
+1. **精确 `touchable region` 解析与全链路透传（`ImeDumpParser.kt`、`ImeProbe.kt`、`FreeformWindowInfo.kt`、`FreeformUserService.kt`、`MainActivity.kt`）**：
+   - 收紧 `touchableSingleRectRegex` 结尾锚点为 `(?=\s|$)`，明确拒绝多矩形 `SkRegion((...)(...))` / `SkRegion((...) (...))`；新增纯 Kotlin `ParsedImeTouchableState` 与 `parseWindowDumpForImeTouchableState()` / `parseWindowDumpForImeTouchableBounds()`（不受 `mGivenVisibleInsets`/`mGivenContentInsets` 短路，严格要求 `isVisible=true`、`mHasSurface!=false`、`mGivenInsetsPending!=true`、单矩形且 `l >= 0 && t >= 0 && r > l && b > t`）；
+   - `FreeformWindowInfo` 保留 `imeBounds` 语义不变，新增 `imeTouchableBounds: Rect = Rect()`，同步更新 Parcel 读写（引入 `internal interface ParcelReader`/`ParcelWriter` 以便 JVM 单测覆盖全字段 Parcel 往返）、`sameVisualStateAs()`、`sameOverlayGeometryAs()`，并在 `FreeformUserService` 与 `MainActivity` 诊断面板完整透传展示。
+2. **顶沿缓冲收紧至 `2dp` + 复用 `Slot.BOTTOM` 补齐底沿空白带（`MaskGeometryCalculator.kt`、`MaskOverlayManager.kt`）**：
+   - 有有效且非全屏容器、非悬浮的 `imeTouchableBounds` 时，`IME_PRECISE_SAFETY_BUFFER_DP = 2`（S24U 600dpi 下约 `8px`），否则回退保守的 `IME_SAFETY_BUFFER_DP = 10`（约 `38px`）；
+   - 当 `imeVisible && !isFloatingIme` 且 `imeTouchableBounds.bottom < navSafeBottom` 时，复用既有 `Slot.BOTTOM`：`aboveImeBottomStrip ?: belowImeBottomStrip`（小窗贴靠键盘上方时补齐 `[usableLeft, imeTouchableBounds.bottom][usableRight, navSafeBottom]`；小窗高位置远离键盘时保留上方空隙遮罩防止大空洞；`bottom >= navSafeBottom` 时与 `v1.7.0` 完全一致）；
+   - `MaskOverlayManager.applySlot()` 在复用已有视图时改为先 `updateViewLayout` 再切换 `View.VISIBLE`，杜绝 `keepWarmWhenEmpty` 切换时闪帧。
+3. **键盘弹出期间探测性能优化（`ImeDumpParser.kt`、`ImeProbe.kt`）**：
+   - `ImeProbe` 新增 `dumpImeWindowBlock()` 优先传 `arrayOf("InputMethod")`（实测 S24U 从 `206 KB / 2072 行` 降到 `38.8 KB / 374 行`，降幅 **5.3x**），不支持名称过滤的 ROM 返回空且 `windows` 非空时自动回退；
+   - 稳态 `touchableBounds` 缓存 TTL 设为 `TOUCHABLE_CACHE_TTL_MS = 5000L`（持续打字 dump 频次再降 80%；弹出/收起/`imeInsets` 变化即时失效，瞬态 `mGivenInsetsPending=true` 或失败仍保持 `200ms` 快速重试）；
+   - `extractImeWindowBlock()` 改为 `firstNonWhitespaceIndex()` 零 `trimStart()` 临时子串分配，并在 `WINDOW MANAGER ` 顶层段头停止捕获（仍消费流至 EOF 防 `Broken Pipe`）。
+4. **单元测试与版本号升级（`ImeDumpParserTest.kt`、`ImeBoundsCacheTest.kt`、`FreeformWindowInfoTest.kt`、`MaskGeometryCalculatorTest.kt`、`app/build.gradle.kts`）**：
+   - 新增真实 `CyIME` step2 dump、`mGivenInsetsPending=true`、多矩形/缺失/空 `SkRegion()`、可见性/Surface/退化矩形守卫、`WINDOW MANAGER EXTENSION` 截断排水、`TOUCHABLE_CACHE_TTL_MS` 缓存校验、全字段 Parcel 往返、`2dp` 缓冲 + 底带 `[15, 3075][1425, 3120]`、无底带及高位置小窗保留测试；总计 **17 个测试套件 86 项单元测试全绿**；升级至 `versionCode = 17`、`versionName = "1.7.1"`。
+
+### `v1.7.1` S24 Ultra（Android 16 + `CyIME`）无线 ADB 实机验收
+- **`CyIME` 弹出态（`dumpsys input`）**：
+  - `#17 InputMethod`：`[0, 2029][1440, 3075]`（层级最上，键盘打字优先）
+  - `#19 FlymeCloseMask_RIGHT`：`[1316, 129][1425, 2021]`（`2021 = 2029 - 8px / 2dp`）
+  - `#20 FlymeCloseMask_LEFT`：`[15, 129][175, 2021]`（`2021 = 2029 - 8px / 2dp`）
+  - `#21 FlymeCloseMask_BOTTOM`：`[15, 3075][1425, 3120]`（精确补齐 `45px / 12dp` 底带，`id=408117`）
+  - `FlymeCloseMask_HANDLE`：已隐藏，无新增第 5/6 悬浮窗。
+- **`CyIME` 收起态（`dumpsys input`）**：
+  - `#19 FlymeCloseMask_HANDLE` 正确重新挂载在 `#23 BOTTOM` 之上；`BOTTOM`（`id=408117`）/`LEFT`（`id=408118`）/`RIGHT`（`id=408120`）全部原地复用窗口实例平滑扩回，无销毁重建、无闪帧。
+
+---
+
+## 4. `v1.7.0` 已完成改动清单（归档）
 
 1. **设置模型与 Shizuku 原生全屏动作（`OverlaySettingsRepository.kt`、`FreeformProbeEngine.kt`、`FreeformUserService.kt`、`ShizukuFreeformClient.kt`）**：
    - 新增 `HandleBarAction`（`NONE` / `REMOVE_TASK` / `MOVE_TO_BACK` / `MINIMIZE_BUBBLE` / `EXPAND_FULLSCREEN`）及持久化项 `bottomHandleEnabled`（默认 `false`）、`handleSwipeDownAction`（默认 `EXPAND_FULLSCREEN`）、`handleSwipeUpAction`（默认 `MINIMIZE_BUBBLE`）；
@@ -72,7 +101,7 @@
 
 ---
 
-## 4. `v1.6.2` 已完成改动清单（归档）
+## 5. `v1.6.2` 已完成改动清单（归档）
 
 1. **回退 `WindowInsets.isVisible(ime())` 误判恢复，改用低开销三段式 IME 轮询（`IFreeformService.aidl`、`ShizukuFreeformClient.kt`、`FreeformGuardService.kt`、`MaskOverlayManager.kt`、`FreeformUserService.kt`）**：
    - 实机 `logcat` 证实 Android 16 会剥离 `TYPE_APPLICATION_OVERLAY` 非焦点窗口的 `IME` 可见态，导致 `08:50:42.300` 打字期间 `insets.isVisible(ime())` 恒返回 `false` 而误弹 `BOTTOM`/`LEFT`/`RIGHT`；

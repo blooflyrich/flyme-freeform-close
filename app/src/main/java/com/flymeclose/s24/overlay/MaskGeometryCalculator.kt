@@ -49,6 +49,8 @@ object MaskGeometryCalculator {
         imeHeightPx: Int,
         imeBounds: PixelRect,
         imeSafetyBufferPx: Int = 0,
+        imeTouchableBounds: PixelRect = PixelRect(),
+        imePreciseSafetyBufferPx: Int = imeSafetyBufferPx,
         systemBarInsetTopPx: Int = 0,
         systemBarInsetBottomPx: Int = 0,
         systemBarInsetLeftPx: Int = 0,
@@ -81,17 +83,40 @@ object MaskGeometryCalculator {
 
         val usableBottom: Int
         val imeClipped: Boolean
+        var preciseTouchableBottomGapTop: Int? = null
         if (!imeVisible) {
             usableBottom = navSafeBottom
             imeClipped = false
         } else {
-            val hasValidBounds = imeBounds.isValidPositive
+            val conservativeBuffer = imeSafetyBufferPx.coerceAtLeast(0)
+            val preciseBuffer = imePreciseSafetyBufferPx.coerceAtLeast(0)
+            val hasValidTouchable = imeTouchableBounds.isValidPositive &&
+                imeTouchableBounds.top in 0 until screenHeight &&
+                imeTouchableBounds.right > 0 &&
+                imeTouchableBounds.left < screenWidth
+            val touchableIsFullscreenContainer =
+                hasValidTouchable && imeTouchableBounds.height >= (screenHeight * 0.85f).toInt()
+            val touchableIsFloating =
+                hasValidTouchable && !touchableIsFullscreenContainer && (
+                    imeTouchableBounds.width < (screenWidth * 0.75f).toInt() ||
+                        imeTouchableBounds.bottom < screenHeight - (screenHeight / 8)
+                )
+
             val imeUsableBottom: Int
-            if (hasValidBounds) {
+            if (hasValidTouchable && !touchableIsFullscreenContainer) {
+                if (touchableIsFloating) {
+                    return MaskLayoutPlan(hiddenForIme = true)
+                }
+                imeUsableBottom = (imeTouchableBounds.top - preciseBuffer).coerceIn(0, screenHeight)
+                imeClipped = true
+                if (imeTouchableBounds.bottom < navSafeBottom) {
+                    preciseTouchableBottomGapTop = imeTouchableBounds.bottom
+                }
+            } else if (imeBounds.isValidPositive) {
                 val isFullScreenContainerBounds = imeBounds.height >= (screenHeight * 0.85f).toInt()
                 if (isFullScreenContainerBounds) {
                     if (imeHeightPx in 1 until (screenHeight * 0.85f).toInt()) {
-                        imeUsableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                        imeUsableBottom = (screenHeight - imeHeightPx - conservativeBuffer).coerceIn(0, screenHeight)
                         imeClipped = true
                     } else {
                         return MaskLayoutPlan(hiddenForIme = true)
@@ -103,11 +128,11 @@ object MaskGeometryCalculator {
                     if (isFloatingIme) {
                         return MaskLayoutPlan(hiddenForIme = true)
                     }
-                    imeUsableBottom = (imeBounds.top - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                    imeUsableBottom = (imeBounds.top - conservativeBuffer).coerceIn(0, screenHeight)
                     imeClipped = true
                 }
             } else if (imeHeightPx > 0) {
-                imeUsableBottom = (screenHeight - imeHeightPx - imeSafetyBufferPx).coerceIn(0, screenHeight)
+                imeUsableBottom = (screenHeight - imeHeightPx - conservativeBuffer).coerceIn(0, screenHeight)
                 imeClipped = true
             } else {
                 // Soft keyboard is visible but exact height/bounds are unknown: hide masks safely.
@@ -127,7 +152,11 @@ object MaskGeometryCalculator {
         val holeBottom = (freeformBounds.bottom + safeMargin).coerceIn(holeTop, usableBottom)
 
         val topStrip = nonEmptyOrNull(usableLeft, usableTop, usableRight, holeTop)
-        val bottomStrip = nonEmptyOrNull(usableLeft, holeBottom, usableRight, usableBottom)
+        val aboveImeBottomStrip = nonEmptyOrNull(usableLeft, holeBottom, usableRight, usableBottom)
+        val belowImeBottomStrip = preciseTouchableBottomGapTop?.let { gapTop ->
+            nonEmptyOrNull(usableLeft, gapTop, usableRight, navSafeBottom)
+        }
+        val bottomStrip = aboveImeBottomStrip ?: belowImeBottomStrip
         val leftStrip = nonEmptyOrNull(usableLeft, holeTop, holeLeft, holeBottom)
         val rightStrip = nonEmptyOrNull(holeRight, holeTop, usableRight, holeBottom)
 

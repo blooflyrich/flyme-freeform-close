@@ -271,6 +271,7 @@ class MaskOverlayManager(
         val freeformMarginPx = (settings.freeformMarginDp * density).roundToInt()
         val edgeMarginPx = (settings.edgeGestureMarginDp * density).roundToInt()
         val imeBufferPx = (IME_SAFETY_BUFFER_DP * density).roundToInt()
+        val imePreciseBufferPx = (IME_PRECISE_SAFETY_BUFFER_DP * density).roundToInt()
         val handleBottomGestureInsetPx = if (showBottomHandle) {
             val mandatoryGestures = windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.mandatorySystemGestures()
@@ -304,6 +305,13 @@ class MaskOverlayManager(
                 info.imeBounds.bottom
             ),
             imeSafetyBufferPx = imeBufferPx,
+            imeTouchableBounds = PixelRect(
+                info.imeTouchableBounds.left,
+                info.imeTouchableBounds.top,
+                info.imeTouchableBounds.right,
+                info.imeTouchableBounds.bottom
+            ),
+            imePreciseSafetyBufferPx = imePreciseBufferPx,
             systemBarInsetTopPx = systemBars.top,
             // Exclude only navigationBars.bottom (not mandatorySystemGestures.bottom): in gestural
             // no-hint mode navigationBars.bottom is 0 while mandatorySystemGestures.bottom is ~31dp,
@@ -458,9 +466,6 @@ class MaskOverlayManager(
                 applyMaskBackground(existingView, bgColor)
                 lastBgColors[slot] = bgColor
             }
-            if (existingView.visibility != View.VISIBLE) {
-                existingView.visibility = View.VISIBLE
-            }
             val changed =
                 existingParams.x != rect.left ||
                     existingParams.y != rect.top ||
@@ -478,6 +483,9 @@ class MaskOverlayManager(
                         "MaskOverlay updateViewLayout($slot) failed: ${it.message}"
                     )
                 }
+            }
+            if (existingView.visibility != View.VISIBLE) {
+                existingView.visibility = View.VISIBLE
             }
         }
         return true
@@ -896,6 +904,7 @@ class MaskOverlayManager(
         private const val COOLDOWN_RETRY_BUFFER_MS = 15L
         private const val OVERLAY_PERM_RECHECK_MS = 5000L
         private const val IME_SAFETY_BUFFER_DP = 10
+        private const val IME_PRECISE_SAFETY_BUFFER_DP = 2
         private const val HANDLE_WINDOW_TITLE = "FlymeCloseMask_HANDLE"
         private const val HANDLE_GAP_TOP_DP = 2
         private const val HANDLE_TOUCH_WIDTH_DP = 104

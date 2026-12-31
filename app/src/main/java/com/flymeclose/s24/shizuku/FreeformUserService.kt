@@ -342,7 +342,7 @@ class FreeformUserService : IFreeformService.Stub() {
                 buildString {
                     appendLine("=== FreeformUserService Diagnostics (uid=${Process.myUid()}, pid=${Process.myPid()}) ===")
                     appendLine(tasksSummary)
-                    appendLine("IME: visible=${ime.visible}, height=${ime.height}, bounds=${ime.bounds}, source=${ime.source}")
+                    appendLine("IME: visible=${ime.visible}, height=${ime.height}, bounds=${ime.bounds}, touchable=${ime.touchableBounds}, source=${ime.source}")
                     appendLine("IME-Health: ${imeProbe.diagnosticsSummary(::log)}")
                 }.trimEnd()
             }.get(2000L, TimeUnit.MILLISECONDS)
@@ -582,6 +582,7 @@ class FreeformUserService : IFreeformService.Stub() {
             imeVisible = ime.visible,
             imeHeight = ime.height,
             imeBounds = ime.bounds,
+            imeTouchableBounds = ime.touchableBounds,
             imeSource = ime.source,
             timestampMs = System.currentTimeMillis()
         )
@@ -595,7 +596,12 @@ class FreeformUserService : IFreeformService.Stub() {
             lastSnapshot = updated
         }
         if (shouldBroadcast) {
-            log("IME fast-update: visible=${ime.visible} h=${ime.height} (${ime.source})")
+            val touchSuffix = if (!ime.touchableBounds.isEmpty) {
+                " touch=${ime.touchableBounds.toShortString()}"
+            } else {
+                ""
+            }
+            log("IME fast-update: visible=${ime.visible} h=${ime.height}$touchSuffix (${ime.source})")
             broadcastState(updated)
         }
     }
@@ -623,6 +629,7 @@ class FreeformUserService : IFreeformService.Stub() {
                     visible = previous.imeVisible,
                     height = previous.imeHeight,
                     bounds = previous.imeBounds,
+                    touchableBounds = previous.imeTouchableBounds,
                     source = previous.imeSource
                 )
             } else if (shouldUseFastImeProbeOnMount(wasActive, wasEdgeDocked, reason)) {
@@ -709,6 +716,7 @@ class FreeformUserService : IFreeformService.Stub() {
                 imeVisible = ime.visible,
                 imeHeight = ime.height,
                 imeBounds = ime.bounds,
+                imeTouchableBounds = ime.touchableBounds,
                 imeSource = ime.source,
                 sourceApi = sourceApi,
                 timestampMs = snapshotTimestampMs,

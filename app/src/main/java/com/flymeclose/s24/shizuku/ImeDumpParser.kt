@@ -9,6 +9,11 @@ data class ParsedImeState(
     val height: Int = 0
 )
 
+internal data class ParsedImeTouchableState(
+    val bounds: PixelRect? = null,
+    val isTransient: Boolean = false
+)
+
 data class ParsedDisplayImeState(
     val hasImeSource: Boolean = false,
     val imeSourceVisible: Boolean = false,
@@ -37,7 +42,7 @@ object ImeDumpParser {
         """mGivenContentInsets=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]"""
     )
     private val touchableSingleRectRegex = Regex(
-        """touchable region=SkRegion\(\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)\)"""
+        """touchable region=SkRegion\(\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)\)(?=\s|$)"""
     )
     private val displayImeControlRegex = Regex(
         """mImeControlTarget=.*\brequestedVisibleTypes=(\d+)\b"""
@@ -61,15 +66,25 @@ object ImeDumpParser {
         val sb = StringBuilder(512)
         var capturing = false
         for (line in lines) {
-            val trimmed = line.trimStart()
-            if (trimmed.startsWith("Window #")) {
-                capturing = trimmed.contains("InputMethod", ignoreCase = true)
+            val start = firstNonWhitespaceIndex(line)
+            if (start < line.length && line.startsWith("Window #", startIndex = start)) {
+                capturing = line.contains("InputMethod", ignoreCase = true)
+            } else if (capturing && start == 0 && line.startsWith("WINDOW MANAGER ")) {
+                capturing = false
             }
             if (capturing) {
                 sb.appendLine(line)
             }
         }
         return sb.toString()
+    }
+
+    private fun firstNonWhitespaceIndex(line: String): Int {
+        var idx = 0
+        while (idx < line.length && line[idx].isWhitespace()) {
+            idx++
+        }
+        return idx
     }
 
     fun extractDisplayImeLines(lines: Sequence<String>): String {
@@ -253,5 +268,54 @@ object ImeDumpParser {
             return ParsedImeState(visible = true)
         }
         return ParsedImeState(visible = false)
+    }
+
+    fun parseWindowDumpForImeTouchableBounds(text: String): PixelRect? {
+        return parseWindowDumpForImeTouchableState(text).bounds
+    }
+
+    internal fun parseWindowDumpForImeTouchableState(text: String): ParsedImeTouchableState {
+        val headers = windowHeaderRegex.findAll(text).toList()
+        if (headers.isEmpty()) {
+            return ParsedImeTouchableState(bounds = null, isTransient = true)
+        }
+        for (i in headers.indices) {
+            val start = headers[i].range.first
+            val end = if (i + 1 < headers.size) headers[i + 1].range.first else text.length
+            val block = text.substring(start, end)
+            val firstLine = block.lineSequence().firstOrNull().orEmpty()
+            if (!firstLine.contains("InputMethod", ignoreCase = true)) {
+                continue
+            }
+            if (block.contains("isVisible=false")) {
+                continue
+            }
+            val isVisible = block.contains("isVisible=true")
+            val hasSurface = !block.contains("mHasSurface=false")
+            if (!isVisible || !hasSurface) {
+                continue
+            }
+            if (block.contains("mGivenInsetsPending=true")) {
+                return ParsedImeTouchableState(bounds = null, isTransient = true)
+            }
+            val touchMatch = touchableSingleRectRegex.find(block)
+                ?: return ParsedImeTouchableState(bounds = null, isTransient = false)
+            val tL = touchMatch.groupValues[1].toIntOrNull()
+                ?: return ParsedImeTouchableState(bounds = null, isTransient = false)
+            val tT = touchMatch.groupValues[2].toIntOrNull()
+                ?: return ParsedImeTouchableState(bounds = null, isTransient = false)
+            val tR = touchMatch.groupValues[3].toIntOrNull()
+                ?: return ParsedImeTouchableState(bounds = null, isTransient = false)
+            val tB = touchMatch.groupValues[4].toIntOrNull()
+                ?: return ParsedImeTouchableState(bounds = null, isTransient = false)
+            if (tL >= 0 && tT >= 0 && tR > tL && tB > tT) {
+                return ParsedImeTouchableState(
+                    bounds = PixelRect(tL, tT, tR, tB),
+                    isTransient = false
+                )
+            }
+            return ParsedImeTouchableState(bounds = null, isTransient = false)
+        }
+        return ParsedImeTouchableState(bounds = null, isTransient = true)
     }
 }

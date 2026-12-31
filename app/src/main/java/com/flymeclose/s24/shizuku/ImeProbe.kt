@@ -14,6 +14,7 @@ data class ImeProbeResult(
     val visible: Boolean = false,
     val height: Int = 0,
     val bounds: Rect = Rect(),
+    val touchableBounds: Rect = Rect(),
     val source: String = "none"
 )
 
@@ -41,10 +42,17 @@ class ImeProbe {
 
     private var lastImmHeight: Int = 0
     private val cachedImmBounds = Rect()
+    private val cachedImmTouchableBounds = Rect()
     private var lastImmBoundsUpdatedNs: Long = 0L
     private var lastDumpImeShown: Boolean = false
     private val cachedDumpImeBounds = Rect()
+    private val cachedDumpImeTouchableBounds = Rect()
     private var lastDumpBoundsUpdatedNs: Long = 0L
+    private var cachedTouchableForInsets = PixelRect()
+    private val cachedTouchableBounds = Rect()
+    private var lastTouchableUpdatedNs: Long = 0L
+    private var lastTouchableCacheTtlMs: Long = TOUCHABLE_CACHE_TTL_MS
+    private var imeWindowFilterSupported: Boolean = true
 
     private val dumpReaderExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "ImeDumpReader").apply { isDaemon = true }
@@ -183,13 +191,22 @@ class ImeProbe {
                     }
                     if (displayIme.imeSourceVisible && displayIme.height > 0 && displayIme.right > displayIme.left) {
                         val rect = Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
+                        val insetsPixelRect = PixelRect(
+                            displayIme.left,
+                            displayIme.top,
+                            displayIme.right,
+                            displayIme.bottom
+                        )
+                        val touchableRect = resolveTouchableBoundsCached(insetsPixelRect, log)
                         lastImmHeight = h
                         cachedImmBounds.set(rect)
+                        cachedImmTouchableBounds.set(touchableRect)
                         lastImmBoundsUpdatedNs = System.nanoTime()
                         return ImeProbeResult(
                             visible = true,
                             height = displayIme.height,
                             bounds = rect,
+                            touchableBounds = touchableRect,
                             source = "WindowDisplay.imeInsets"
                         )
                     }
@@ -202,13 +219,12 @@ class ImeProbe {
                         visible = true,
                         height = cachedImmBounds.height().takeIf { it > 0 } ?: h,
                         bounds = Rect(cachedImmBounds),
+                        touchableBounds = Rect(cachedImmTouchableBounds),
                         source = "IMM.cached($h)"
                     )
                 }
 
-                val winDump = windowBinder?.let {
-                    dumpBinderFiltered(it, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
-                }
+                val winDump = windowBinder?.let { dumpImeWindowBlock(it, log) }
                 val parsedWin = if (!winDump.isNullOrEmpty()) {
                     ImeDumpParser.parseWindowDumpForImeBounds(winDump)
                 } else {
@@ -236,18 +252,28 @@ class ImeProbe {
                 } else {
                     Rect()
                 }
+                val touchableRect = if (!winDump.isNullOrEmpty() && parsedWin != null && parsedWin.visible) {
+                    ImeDumpParser.parseWindowDumpForImeTouchableBounds(winDump)?.let {
+                        Rect(it.left, it.top, it.right, it.bottom)
+                    } ?: Rect()
+                } else {
+                    Rect()
+                }
                 lastImmHeight = h
                 if (!rect.isEmpty) {
                     cachedImmBounds.set(rect)
+                    cachedImmTouchableBounds.set(touchableRect)
                     lastImmBoundsUpdatedNs = System.nanoTime()
                 } else {
                     cachedImmBounds.setEmpty()
+                    cachedImmTouchableBounds.setEmpty()
                     lastImmBoundsUpdatedNs = 0L
                 }
                 return ImeProbeResult(
                     visible = true,
                     height = if (!rect.isEmpty) parsedWin!!.height else h,
                     bounds = rect,
+                    touchableBounds = touchableRect,
                     source = "IMM.getVisibleHeight($h)"
                 )
             } else {
@@ -263,13 +289,22 @@ class ImeProbe {
             if (displayIme.imeSourceVisible) {
                 if (displayIme.height > 0 && displayIme.right > displayIme.left) {
                     val rect = Rect(displayIme.left, displayIme.top, displayIme.right, displayIme.bottom)
+                    val insetsPixelRect = PixelRect(
+                        displayIme.left,
+                        displayIme.top,
+                        displayIme.right,
+                        displayIme.bottom
+                    )
+                    val touchableRect = resolveTouchableBoundsCached(insetsPixelRect, log)
                     lastDumpImeShown = true
                     cachedDumpImeBounds.set(rect)
+                    cachedDumpImeTouchableBounds.set(touchableRect)
                     lastDumpBoundsUpdatedNs = System.nanoTime()
                     return ImeProbeResult(
                         visible = true,
                         height = displayIme.height,
                         bounds = rect,
+                        touchableBounds = touchableRect,
                         source = "WindowDisplay.imeInsets"
                     )
                 }
@@ -303,9 +338,7 @@ class ImeProbe {
             ?: return ImeProbeResult(source = "imm_dump_failed")
         val isShown = ImeDumpParser.parseInputMethodDump(immDump)
         if (!isShown) {
-            lastDumpImeShown = false
-            cachedDumpImeBounds.setEmpty()
-            lastDumpBoundsUpdatedNs = 0L
+            resetCache()
             return ImeProbeResult(visible = false, height = 0, bounds = Rect(), source = "IBinder.dump(input_method=false)")
         }
 
@@ -316,11 +349,69 @@ class ImeProbe {
                 visible = true,
                 height = cachedDumpImeBounds.height(),
                 bounds = Rect(cachedDumpImeBounds),
+                touchableBounds = Rect(cachedDumpImeTouchableBounds),
                 source = "IBinder.dump(cached)"
             )
         }
 
         return probeWindowImeBlockFallback(log, fallbackHeight = 0)
+    }
+
+    private fun resolveTouchableBoundsCached(
+        insetsRect: PixelRect,
+        log: (String) -> Unit
+    ): Rect {
+        val nowNs = System.nanoTime()
+        if (isTouchableBoundsCacheValid(
+                cachedForInsets = cachedTouchableForInsets,
+                currentInsets = insetsRect,
+                nowNs = nowNs,
+                updatedAtNs = lastTouchableUpdatedNs,
+                ttlMs = lastTouchableCacheTtlMs
+            )
+        ) {
+            return Rect(cachedTouchableBounds)
+        }
+
+        val winDump = windowBinder?.let { dumpImeWindowBlock(it, log) }
+        val fetchedNs = System.nanoTime()
+        if (winDump.isNullOrEmpty()) {
+            cachedTouchableForInsets = insetsRect
+            cachedTouchableBounds.setEmpty()
+            lastTouchableUpdatedNs = fetchedNs
+            lastTouchableCacheTtlMs = TOUCHABLE_RETRY_TTL_MS
+            return Rect()
+        }
+
+        val state = ImeDumpParser.parseWindowDumpForImeTouchableState(winDump)
+        cachedTouchableForInsets = insetsRect
+        lastTouchableUpdatedNs = fetchedNs
+        val bounds = state.bounds
+        if (bounds != null && bounds.isValidPositive) {
+            cachedTouchableBounds.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            lastTouchableCacheTtlMs = TOUCHABLE_CACHE_TTL_MS
+            return Rect(cachedTouchableBounds)
+        }
+        cachedTouchableBounds.setEmpty()
+        lastTouchableCacheTtlMs = if (state.isTransient) TOUCHABLE_RETRY_TTL_MS else TOUCHABLE_CACHE_TTL_MS
+        return Rect()
+    }
+
+    private fun dumpImeWindowBlock(win: IBinder, log: (String) -> Unit): String? {
+        if (imeWindowFilterSupported) {
+            val filtered = dumpBinderFiltered(win, arrayOf("InputMethod"), DumpFilterMode.IME_WINDOW_BLOCK, log)
+            if (!filtered.isNullOrEmpty()) {
+                return filtered
+            }
+            val full = dumpBinderFiltered(win, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
+            if (!full.isNullOrEmpty()) {
+                imeWindowFilterSupported = false
+                log("WindowManager name-filtered dump returned empty; falling back to 'windows' dump")
+                return full
+            }
+            return filtered ?: full
+        }
+        return dumpBinderFiltered(win, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
     }
 
     private fun probeDisplayIme(log: (String) -> Unit): ParsedDisplayImeState? {
@@ -333,34 +424,39 @@ class ImeProbe {
     private fun probeWindowImeBlockFallback(log: (String) -> Unit, fallbackHeight: Int): ImeProbeResult {
         val win = windowBinder
         if (win != null) {
-            val winDump = dumpBinderFiltered(win, arrayOf("windows"), DumpFilterMode.IME_WINDOW_BLOCK, log)
+            val winDump = dumpImeWindowBlock(win, log)
             if (!winDump.isNullOrEmpty()) {
                 val parsed = ImeDumpParser.parseWindowDumpForImeBounds(winDump)
                 if (!parsed.visible) {
-                    lastDumpImeShown = false
-                    cachedDumpImeBounds.setEmpty()
-                    lastDumpBoundsUpdatedNs = 0L
+                    resetCache()
                     return ImeProbeResult(visible = false, height = 0, bounds = Rect(), source = "IBinder.dump(window=false)")
                 }
                 val rect = Rect(parsed.left, parsed.top, parsed.right, parsed.bottom)
+                val touchableRect = ImeDumpParser.parseWindowDumpForImeTouchableBounds(winDump)?.let {
+                    Rect(it.left, it.top, it.right, it.bottom)
+                } ?: Rect()
                 lastDumpImeShown = true
                 if (parsed.height > 0) {
                     cachedDumpImeBounds.set(rect)
+                    cachedDumpImeTouchableBounds.set(touchableRect)
                     lastDumpBoundsUpdatedNs = System.nanoTime()
                 } else {
                     cachedDumpImeBounds.setEmpty()
+                    cachedDumpImeTouchableBounds.setEmpty()
                     lastDumpBoundsUpdatedNs = 0L
                 }
                 return ImeProbeResult(
                     visible = true,
                     height = if (parsed.height > 0) parsed.height else fallbackHeight,
                     bounds = rect,
+                    touchableBounds = touchableRect,
                     source = "IBinder.dump(window)"
                 )
             }
         }
         lastDumpImeShown = true
         cachedDumpImeBounds.setEmpty()
+        cachedDumpImeTouchableBounds.setEmpty()
         lastDumpBoundsUpdatedNs = 0L
         return ImeProbeResult(visible = true, height = fallbackHeight, bounds = Rect(), source = "IBinder.dump(input_method=true)")
     }
@@ -497,10 +593,16 @@ class ImeProbe {
     fun resetCache() {
         lastImmHeight = 0
         cachedImmBounds.setEmpty()
+        cachedImmTouchableBounds.setEmpty()
         lastImmBoundsUpdatedNs = 0L
         lastDumpImeShown = false
         cachedDumpImeBounds.setEmpty()
+        cachedDumpImeTouchableBounds.setEmpty()
         lastDumpBoundsUpdatedNs = 0L
+        cachedTouchableForInsets = PixelRect()
+        cachedTouchableBounds.setEmpty()
+        lastTouchableUpdatedNs = 0L
+        lastTouchableCacheTtlMs = TOUCHABLE_CACHE_TTL_MS
     }
 
     fun shutdown() {
@@ -509,6 +611,8 @@ class ImeProbe {
 
     companion object {
         internal const val BOUNDS_CACHE_TTL_MS = 1000L
+        internal const val TOUCHABLE_CACHE_TTL_MS = 5000L
+        internal const val TOUCHABLE_RETRY_TTL_MS = 200L
 
         internal fun isZombieImeState(
             immReportsShown: Boolean,
@@ -528,6 +632,22 @@ class ImeProbe {
             if (!hasCachedBounds || updatedAtNs <= 0L) return false
             val ageNs = nowNs - updatedAtNs
             return ageNs in 0L until (ttlMs * 1_000_000L)
+        }
+
+        internal fun isTouchableBoundsCacheValid(
+            cachedForInsets: PixelRect,
+            currentInsets: PixelRect,
+            nowNs: Long,
+            updatedAtNs: Long,
+            ttlMs: Long = TOUCHABLE_CACHE_TTL_MS
+        ): Boolean {
+            if (!cachedForInsets.isValidPositive || cachedForInsets != currentInsets) return false
+            return isBoundsCacheValid(
+                hasCachedBounds = true,
+                nowNs = nowNs,
+                updatedAtNs = updatedAtNs,
+                ttlMs = ttlMs
+            )
         }
     }
 }

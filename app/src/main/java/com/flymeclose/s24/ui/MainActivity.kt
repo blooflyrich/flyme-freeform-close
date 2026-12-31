@@ -819,6 +819,11 @@ class MainActivity : AppCompatActivity() {
                     getString(R.string.diag_restricted_true_pkg, info.overlayHiddenByPackage)
                 else -> "true"
             }
+            val imeBoundsSummary = if (!info.imeTouchableBounds.isEmpty) {
+                "${info.imeBounds.toShortString()} touch=${info.imeTouchableBounds.toShortString()}"
+            } else {
+                info.imeBounds.toShortString()
+            }
             binding.tvDiagnosticDetails.text = getString(
                 R.string.diag_details_active_fmt,
                 maskSummary,
@@ -849,7 +854,7 @@ class MainActivity : AppCompatActivity() {
                 ab.bottom,
                 info.imeVisible,
                 info.imeHeight,
-                info.imeBounds.toShortString(),
+                imeBoundsSummary,
                 info.imeSource,
                 info.sourceApi
             )

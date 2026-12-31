@@ -558,6 +558,175 @@ class MaskGeometryCalculatorTest {
         assertEquals(PixelRect(266, 1908, 656, 1998), plan.handleBar)
     }
 
+    @Test
+    fun preciseImeTouchableBoundsUses2dpBufferAndFillsBelowImeBottomGap() {
+        // Real S24U CyIME metrics: 1440x3120 @ 600dpi (2dp = 8px, 10dp = 38px)
+        val plan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(120, 200, 1320, 2050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(0, 2029, 1440, 3075),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0,
+            bottomHandleEnabled = true,
+            bottomGestureInsetPx = 52,
+            handleGapTopPx = 8,
+            handleTouchWidthPx = 390,
+            handleTouchHeightPx = 90,
+            handleMinVisibleFreeformWidthPx = 270
+        )
+
+        assertFalse(plan.hiddenForIme)
+        assertTrue(plan.imeClipped)
+        assertEquals(PixelRect(15, 129, 1425, 140), plan.top)
+        assertEquals(PixelRect(15, 140, 60, 2021), plan.left)
+        assertEquals(PixelRect(1380, 140, 1425, 2021), plan.right)
+        assertEquals(PixelRect(15, 3075, 1425, 3120), plan.bottom)
+        assertNull(plan.handleBar)
+        assertNoOverlap(plan.activeRects())
+    }
+
+    @Test
+    fun preciseImeTouchableBoundsWithoutBottomGapOmitsBottomStrip() {
+        val flushBottom = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(120, 200, 1320, 2050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(0, 2029, 1440, 3120),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0
+        )
+        assertFalse(flushBottom.hiddenForIme)
+        assertTrue(flushBottom.imeClipped)
+        assertEquals(PixelRect(15, 140, 60, 2021), flushBottom.left)
+        assertEquals(PixelRect(1380, 140, 1425, 2021), flushBottom.right)
+        assertNull(flushBottom.bottom)
+
+        val coveredByNavBar = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(120, 200, 1320, 2050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(0, 2029, 1440, 3075),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 144
+        )
+        // navSafeBottom = 2976 <= 3075, so no below-IME gap strip is generated
+        assertFalse(coveredByNavBar.hiddenForIme)
+        assertEquals(PixelRect(15, 140, 60, 2021), coveredByNavBar.left)
+        assertEquals(PixelRect(1380, 140, 1425, 2021), coveredByNavBar.right)
+        assertNull(coveredByNavBar.bottom)
+    }
+
+    @Test
+    fun hidesMasksForFloatingTouchableBoundsAndKeeps10dpFallbackWhenMissingOrFullscreen() {
+        val floatingTouchable = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(120, 200, 1320, 2050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(300, 1500, 1100, 2300),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0
+        )
+        assertTrue(floatingTouchable.hiddenForIme)
+        assertEquals(0, floatingTouchable.activeCount)
+
+        val missingTouchable = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(120, 200, 1320, 2050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0
+        )
+        assertFalse(missingTouchable.hiddenForIme)
+        assertTrue(missingTouchable.imeClipped)
+        assertEquals(PixelRect(15, 140, 60, 1991), missingTouchable.left)
+        assertEquals(PixelRect(1380, 140, 1425, 1991), missingTouchable.right)
+        assertNull(missingTouchable.bottom)
+
+        val fullscreenTouchable = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(120, 200, 1320, 2050),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(0, 129, 1440, 3120),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0
+        )
+        assertFalse(fullscreenTouchable.hiddenForIme)
+        assertTrue(fullscreenTouchable.imeClipped)
+        assertEquals(PixelRect(15, 140, 60, 1991), fullscreenTouchable.left)
+        assertEquals(PixelRect(1380, 140, 1425, 1991), fullscreenTouchable.right)
+        assertNull(fullscreenTouchable.bottom)
+    }
+
+    @Test
+    fun highPopupWithPreciseTouchableBoundsKeepsAboveImeBottomStrip() {
+        val plan = MaskGeometryCalculator.compute(
+            screenWidth = 1440,
+            screenHeight = 3120,
+            freeformBounds = PixelRect(150, 250, 1290, 1600),
+            freeformMarginPx = 60,
+            edgeGestureMarginPx = 15,
+            imeVisible = true,
+            imeHeightPx = 1091,
+            imeBounds = PixelRect(0, 2029, 1440, 3120),
+            imeSafetyBufferPx = 38,
+            imeTouchableBounds = PixelRect(0, 2029, 1440, 3075),
+            imePreciseSafetyBufferPx = 8,
+            systemBarInsetTopPx = 129,
+            systemBarInsetBottomPx = 0
+        )
+        assertFalse(plan.hiddenForIme)
+        assertTrue(plan.imeClipped)
+        // usableBottom = 2029 - 8 = 2021; holeBottom = 1660 < 2021 -> keeps above-IME bottom strip
+        assertEquals(PixelRect(15, 1660, 1425, 2021), plan.bottom)
+        assertEquals(PixelRect(15, 190, 90, 1660), plan.left)
+        assertEquals(PixelRect(1350, 190, 1425, 1660), plan.right)
+        assertNoOverlap(plan.activeRects())
+    }
+
     private fun assertNoOverlap(rects: List<PixelRect>) {
         for (i in rects.indices) {
             for (j in i + 1 until rects.size) {
